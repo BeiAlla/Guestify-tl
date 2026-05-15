@@ -3,10 +3,12 @@ import { useParams, Link } from "react-router-dom";
 import QRCode from "react-qr-code";
 import Layout from "../components/Layout";
 import { api, API, formatApiErrorDetail } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import { ArrowLeft, Plus, Trash, MagnifyingGlass, QrCode, X, DownloadSimple, PencilSimple, UploadSimple, FilePdf, FileZip, FileCsv, CheckCircle, WarningCircle } from "@phosphor-icons/react";
 
 export default function GuestDatabase() {
   const { id } = useParams();
+  const { isAdmin } = useAuth();
   const [event, setEvent] = useState(null);
   const [guests, setGuests] = useState([]);
   const [error, setError] = useState("");
@@ -110,49 +112,53 @@ export default function GuestDatabase() {
             <p className="text-zinc-600 mt-2">Guest registry, RSVP status, and QR pass generation.</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <button onClick={() => setImportOpen(true)}
-              className="btn-secondary flex items-center gap-2" data-testid="import-guests-button">
-              <UploadSimple size={16} weight="bold" /> Import
-            </button>
-            <div className="relative">
-              <button onClick={() => setExportMenuOpen((o) => !o)}
-                className="btn-secondary flex items-center gap-2" data-testid="export-qr-button"
-                disabled={guests.length === 0}
-                title={guests.length === 0 ? "Add guests first" : "Export QR passes"}>
-                <DownloadSimple size={16} weight="bold" /> Export QR
-              </button>
-              {exportMenuOpen && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setExportMenuOpen(false)} />
-                  <div className="absolute right-0 top-full mt-1 bg-white border border-zinc-900 w-56 z-20 shadow-[4px_4px_0_0_#18181b]" data-testid="export-menu">
-                    <a href={`${API}/events/${id}/guests/export-qr-pdf`} target="_blank" rel="noopener"
-                      onClick={() => setExportMenuOpen(false)}
-                      className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 border-b border-zinc-100 text-sm"
-                      data-testid="export-pdf-link">
-                      <FilePdf size={18} weight="bold" />
-                      <div>
-                        <div className="font-medium">PDF (all on pages)</div>
-                        <div className="text-xs text-zinc-500">Print-ready A4</div>
+            {isAdmin && (
+              <>
+                <button onClick={() => setImportOpen(true)}
+                  className="btn-secondary flex items-center gap-2" data-testid="import-guests-button">
+                  <UploadSimple size={16} weight="bold" /> Import
+                </button>
+                <div className="relative">
+                  <button onClick={() => setExportMenuOpen((o) => !o)}
+                    className="btn-secondary flex items-center gap-2" data-testid="export-qr-button"
+                    disabled={guests.length === 0}
+                    title={guests.length === 0 ? "Add guests first" : "Export QR passes"}>
+                    <DownloadSimple size={16} weight="bold" /> Export QR
+                  </button>
+                  {exportMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-10" onClick={() => setExportMenuOpen(false)} />
+                      <div className="absolute right-0 top-full mt-1 bg-white border border-zinc-900 w-56 z-20 shadow-[4px_4px_0_0_#18181b]" data-testid="export-menu">
+                        <a href={`${API}/events/${id}/guests/export-qr-pdf`} target="_blank" rel="noopener"
+                          onClick={() => setExportMenuOpen(false)}
+                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 border-b border-zinc-100 text-sm"
+                          data-testid="export-pdf-link">
+                          <FilePdf size={18} weight="bold" />
+                          <div>
+                            <div className="font-medium">PDF (all on pages)</div>
+                            <div className="text-xs text-zinc-500">Print-ready A4</div>
+                          </div>
+                        </a>
+                        <a href={`${API}/events/${id}/guests/export-qr-zip`} target="_blank" rel="noopener"
+                          onClick={() => setExportMenuOpen(false)}
+                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 text-sm"
+                          data-testid="export-zip-link">
+                          <FileZip size={18} weight="bold" />
+                          <div>
+                            <div className="font-medium">ZIP of PNGs</div>
+                            <div className="text-xs text-zinc-500">One QR per guest</div>
+                          </div>
+                        </a>
                       </div>
-                    </a>
-                    <a href={`${API}/events/${id}/guests/export-qr-zip`} target="_blank" rel="noopener"
-                      onClick={() => setExportMenuOpen(false)}
-                      className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 text-sm"
-                      data-testid="export-zip-link">
-                      <FileZip size={18} weight="bold" />
-                      <div>
-                        <div className="font-medium">ZIP of PNGs</div>
-                        <div className="text-xs text-zinc-500">One QR per guest</div>
-                      </div>
-                    </a>
-                  </div>
-                </>
-              )}
-            </div>
-            <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "" }); setOpen(true); }}
-              className="btn-primary flex items-center gap-2" data-testid="add-guest-button">
-              <Plus size={16} weight="bold" /> Add Guest
-            </button>
+                    </>
+                  )}
+                </div>
+                <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "" }); setOpen(true); }}
+                  className="btn-primary flex items-center gap-2" data-testid="add-guest-button">
+                  <Plus size={16} weight="bold" /> Add Guest
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -216,18 +222,27 @@ export default function GuestDatabase() {
                   <td className="px-4 py-3 text-zinc-700">{g.seat_label ? `${g.seat_label}` : "—"}</td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1">
-                      <button onClick={() => setQrFor(g)} className="btn-ghost"
-                        title="Generate QR" data-testid={`qr-button-${g.id}`}>
-                        <QrCode size={16} weight="bold" />
-                      </button>
-                      <button onClick={() => startEdit(g)} className="btn-ghost"
-                        title="Edit" data-testid={`edit-button-${g.id}`}>
-                        <PencilSimple size={16} weight="bold" />
-                      </button>
-                      <button onClick={() => remove(g)} className="btn-ghost hover:!text-red-600"
-                        title="Delete" data-testid={`delete-button-${g.id}`}>
-                        <Trash size={16} weight="bold" />
-                      </button>
+                      {isAdmin && (
+                        <button onClick={() => setQrFor(g)} className="btn-ghost"
+                          title="Generate QR" data-testid={`qr-button-${g.id}`}>
+                          <QrCode size={16} weight="bold" />
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button onClick={() => startEdit(g)} className="btn-ghost"
+                          title="Edit" data-testid={`edit-button-${g.id}`}>
+                          <PencilSimple size={16} weight="bold" />
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button onClick={() => remove(g)} className="btn-ghost hover:!text-red-600"
+                          title="Delete" data-testid={`delete-button-${g.id}`}>
+                          <Trash size={16} weight="bold" />
+                        </button>
+                      )}
+                      {!isAdmin && (
+                        <span className="text-xs text-zinc-400 uppercase tracking-widest">—</span>
+                      )}
                     </div>
                   </td>
                 </tr>

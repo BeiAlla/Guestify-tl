@@ -85,13 +85,9 @@ export default function Login() {
             {loading ? "Signing in…" : <>Sign in <ArrowRight size={16} weight="bold" /></>}
           </button>
 
-          <div className="text-sm text-zinc-600 text-center">
-            No account?{" "}
-            <Link to="/register" className="text-zinc-950 font-medium underline underline-offset-4"
-              data-testid="link-to-register">Create one</Link>
-          </div>
-          <div className="text-xs text-zinc-500 text-center border-t border-zinc-200 pt-4">
-            Demo: <code className="bg-zinc-100 px-1.5 py-0.5">admin@example.com</code> / <code className="bg-zinc-100 px-1.5 py-0.5">admin123</code>
+          <div className="text-sm text-zinc-600 text-center border-t border-zinc-200 pt-4">
+            <div className="text-xs uppercase tracking-widest text-zinc-500 mb-2">Private System · Team Access Only</div>
+            <div className="text-xs">Need an account? Contact your admin.</div>
           </div>
         </form>
       </div>

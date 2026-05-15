@@ -31,9 +31,11 @@
 
 ## Implemented (✅ as of 2026-05-15)
 - ✅ Backend: 13/13 pytest cases passing — auth, events, guests, tables, check-in, stats, ownership isolation, cascade delete.
-- ✅ Frontend pages: Login, Register, Events list (+ create modal), Event Main (logo, name, QR scanner, stats, nav cards), Seats Dashboard (3 view modes + assign/unassign), Guest Database (CRUD + QR pass + filter + search + status dropdown).
+- ✅ Frontend pages: Login, Events list (+ create modal), Event Main (logo, name, QR scanner, stats, nav cards), Seats Dashboard (3 view modes + assign/unassign), Guest Database (CRUD + QR pass + filter + search + status dropdown).
 - ✅ Design system + data-testid coverage on all interactive elements.
 - ✅ Admin user seeded: `admin@example.com` / `admin123`.
+- ✅ **Import / Export (2026-05-15)**: CSV + Excel import (skip dupes by name+contact, auto-create tables), CSV template download, PDF export (A4 8-up), ZIP-of-PNG export. Disabled wildcard CORS to fix browser preflight.
+- ✅ **Role-based access (2026-05-15)**: Private team system. Admins have full CRUD + user management at `/admin/users`. Users (15-team limit conceptually) see all events, can scan QR, update guest status, assign/unassign seats. Public self-registration disabled.
 
 ## Known Minor Issues (LOW priority)
 - Modals close on backdrop click + X button. No Escape-key handler yet — purely cosmetic UX nit.

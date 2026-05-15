@@ -107,6 +107,12 @@ async def get_current_user(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Invalid token")
 
 
+async def require_admin(user: dict = Depends(get_current_user)) -> dict:
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+
 # ---------- Models ----------
 class UserPublic(BaseModel):
     id: str
@@ -187,27 +193,10 @@ class CheckInIn(BaseModel):
 # ---------- Auth Endpoints ----------
 @api_router.post("/auth/register")
 async def register(payload: RegisterIn, response: Response):
-    email = payload.email.lower()
-    existing = await db.users.find_one({"email": email})
-    if existing:
-        raise HTTPException(status_code=400, detail="Email already registered")
-    user_id = str(uuid.uuid4())
-    user_doc = {
-        "id": user_id,
-        "name": payload.name,
-        "email": email,
-        "password_hash": hash_password(payload.password),
-        "role": "organizer",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    await db.users.insert_one(user_doc)
-    access = create_access_token(user_id, email)
-    refresh = create_refresh_token(user_id)
-    set_auth_cookies(response, access, refresh)
-    return {
-        "id": user_id, "name": payload.name, "email": email,
-        "role": "organizer", "created_at": user_doc["created_at"],
-    }
+    raise HTTPException(
+        status_code=403,
+        detail="Self-registration is disabled. Contact an admin to create an account."
+    )
 
 
 @api_router.post("/auth/login")
@@ -238,7 +227,7 @@ async def me(user: dict = Depends(get_current_user)):
 
 # ---------- Events ----------
 @api_router.post("/events", response_model=Event)
-async def create_event(payload: EventIn, user: dict = Depends(get_current_user)):
+async def create_event(payload: EventIn, user: dict = Depends(require_admin)):
     ev_id = str(uuid.uuid4())
     doc = {
         "id": ev_id,
@@ -257,21 +246,21 @@ async def create_event(payload: EventIn, user: dict = Depends(get_current_user))
 
 @api_router.get("/events", response_model=List[Event])
 async def list_events(user: dict = Depends(get_current_user)):
-    cur = db.events.find({"owner_id": user["id"]}, {"_id": 0}).sort("created_at", -1)
+    cur = db.events.find({}, {"_id": 0}).sort("created_at", -1)
     return await cur.to_list(1000)
 
 
 @api_router.get("/events/{event_id}", response_model=Event)
 async def get_event(event_id: str, user: dict = Depends(get_current_user)):
-    ev = await db.events.find_one({"id": event_id, "owner_id": user["id"]}, {"_id": 0})
+    ev = await db.events.find_one({"id": event_id}, {"_id": 0})
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
     return ev
 
 
 @api_router.put("/events/{event_id}", response_model=Event)
-async def update_event(event_id: str, payload: EventIn, user: dict = Depends(get_current_user)):
-    ev = await db.events.find_one({"id": event_id, "owner_id": user["id"]})
+async def update_event(event_id: str, payload: EventIn, user: dict = Depends(require_admin)):
+    ev = await db.events.find_one({"id": event_id})
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
@@ -281,8 +270,8 @@ async def update_event(event_id: str, payload: EventIn, user: dict = Depends(get
 
 
 @api_router.delete("/events/{event_id}")
-async def delete_event(event_id: str, user: dict = Depends(get_current_user)):
-    ev = await db.events.find_one({"id": event_id, "owner_id": user["id"]})
+async def delete_event(event_id: str, user: dict = Depends(require_admin)):
+    ev = await db.events.find_one({"id": event_id})
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
     await db.events.delete_one({"id": event_id})
@@ -292,8 +281,8 @@ async def delete_event(event_id: str, user: dict = Depends(get_current_user)):
 
 
 # ---------- Helper ----------
-async def _assert_event_owner(event_id: str, user: dict):
-    ev = await db.events.find_one({"id": event_id, "owner_id": user["id"]})
+async def _assert_event_exists(event_id: str):
+    ev = await db.events.find_one({"id": event_id})
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
     return ev
@@ -301,8 +290,8 @@ async def _assert_event_owner(event_id: str, user: dict):
 
 # ---------- Tables ----------
 @api_router.post("/events/{event_id}/tables", response_model=Table)
-async def create_table(event_id: str, payload: TableIn, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+async def create_table(event_id: str, payload: TableIn, user: dict = Depends(require_admin)):
+    await _assert_event_exists(event_id)
     t_id = str(uuid.uuid4())
     doc = {
         "id": t_id, "event_id": event_id,
@@ -316,14 +305,14 @@ async def create_table(event_id: str, payload: TableIn, user: dict = Depends(get
 
 @api_router.get("/events/{event_id}/tables", response_model=List[Table])
 async def list_tables(event_id: str, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+    await _assert_event_exists(event_id)
     cur = db.tables.find({"event_id": event_id}, {"_id": 0}).sort("created_at", 1)
     return await cur.to_list(1000)
 
 
 @api_router.delete("/events/{event_id}/tables/{table_id}")
-async def delete_table(event_id: str, table_id: str, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+async def delete_table(event_id: str, table_id: str, user: dict = Depends(require_admin)):
+    await _assert_event_exists(event_id)
     res = await db.tables.delete_one({"id": table_id, "event_id": event_id})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Table not found")
@@ -337,8 +326,8 @@ async def delete_table(event_id: str, table_id: str, user: dict = Depends(get_cu
 
 # ---------- Guests ----------
 @api_router.post("/events/{event_id}/guests", response_model=Guest)
-async def create_guest(event_id: str, payload: GuestIn, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+async def create_guest(event_id: str, payload: GuestIn, user: dict = Depends(require_admin)):
+    await _assert_event_exists(event_id)
     g_id = str(uuid.uuid4())
     doc = {
         "id": g_id,
@@ -359,7 +348,7 @@ async def create_guest(event_id: str, payload: GuestIn, user: dict = Depends(get
 
 @api_router.get("/events/{event_id}/guests", response_model=List[Guest])
 async def list_guests(event_id: str, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+    await _assert_event_exists(event_id)
     cur = db.guests.find({"event_id": event_id}, {"_id": 0}).sort("created_at", 1)
     return await cur.to_list(5000)
 
@@ -367,8 +356,15 @@ async def list_guests(event_id: str, user: dict = Depends(get_current_user)):
 @api_router.put("/events/{event_id}/guests/{guest_id}", response_model=Guest)
 async def update_guest(event_id: str, guest_id: str, payload: GuestUpdate,
                        user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+    await _assert_event_exists(event_id)
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    # Non-admin users may only update status / seat assignment (not the name/contact)
+    if user.get("role") != "admin":
+        allowed = {"status", "table_id", "seat_label"}
+        forbidden = set(update.keys()) - allowed
+        if forbidden:
+            raise HTTPException(status_code=403,
+                                detail=f"Only admins can update: {', '.join(sorted(forbidden))}")
     if "status" in update and update["status"] not in ("invited", "confirmed", "checked_in", "absent"):
         raise HTTPException(status_code=400, detail="Invalid status")
     if "status" in update and update["status"] == "checked_in":
@@ -381,8 +377,8 @@ async def update_guest(event_id: str, guest_id: str, payload: GuestUpdate,
 
 
 @api_router.delete("/events/{event_id}/guests/{guest_id}")
-async def delete_guest(event_id: str, guest_id: str, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+async def delete_guest(event_id: str, guest_id: str, user: dict = Depends(require_admin)):
+    await _assert_event_exists(event_id)
     res = await db.guests.delete_one({"id": guest_id, "event_id": event_id})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Guest not found")
@@ -391,7 +387,7 @@ async def delete_guest(event_id: str, guest_id: str, user: dict = Depends(get_cu
 
 @api_router.post("/events/{event_id}/check-in", response_model=Guest)
 async def check_in(event_id: str, payload: CheckInIn, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+    await _assert_event_exists(event_id)
     g = await db.guests.find_one({"event_id": event_id, "qr_token": payload.qr_token})
     if not g:
         raise HTTPException(status_code=404, detail="Guest not found for this QR")
@@ -409,7 +405,7 @@ async def check_in(event_id: str, payload: CheckInIn, user: dict = Depends(get_c
 
 @api_router.get("/events/{event_id}/stats")
 async def event_stats(event_id: str, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+    await _assert_event_exists(event_id)
     total = await db.guests.count_documents({"event_id": event_id})
     checked_in = await db.guests.count_documents({"event_id": event_id, "status": "checked_in"})
     confirmed = await db.guests.count_documents({"event_id": event_id, "status": "confirmed"})
@@ -476,8 +472,8 @@ def _parse_import_file(content: bytes, filename: str):
 
 
 @api_router.get("/events/{event_id}/guests/import-template")
-async def import_template(event_id: str, user: dict = Depends(get_current_user)):
-    await _assert_event_owner(event_id, user)
+async def import_template(event_id: str, user: dict = Depends(require_admin)):
+    await _assert_event_exists(event_id)
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(IMPORT_COLUMNS)
@@ -495,9 +491,9 @@ async def import_template(event_id: str, user: dict = Depends(get_current_user))
 async def import_guests(
     event_id: str,
     file: UploadFile = File(...),
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_admin),
 ):
-    await _assert_event_owner(event_id, user)
+    await _assert_event_exists(event_id)
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Empty file")
@@ -596,8 +592,8 @@ def _qr_png_bytes(token: str, size: int = 10) -> bytes:
 
 
 @api_router.get("/events/{event_id}/guests/export-qr-zip")
-async def export_qr_zip(event_id: str, user: dict = Depends(get_current_user)):
-    ev = await _assert_event_owner(event_id, user)
+async def export_qr_zip(event_id: str, user: dict = Depends(require_admin)):
+    ev = await _assert_event_exists(event_id)
     guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).to_list(10000)
     if not guests:
         raise HTTPException(status_code=400, detail="No guests to export")
@@ -620,8 +616,8 @@ async def export_qr_zip(event_id: str, user: dict = Depends(get_current_user)):
 
 
 @api_router.get("/events/{event_id}/guests/export-qr-pdf")
-async def export_qr_pdf(event_id: str, user: dict = Depends(get_current_user)):
-    ev = await _assert_event_owner(event_id, user)
+async def export_qr_pdf(event_id: str, user: dict = Depends(require_admin)):
+    ev = await _assert_event_exists(event_id)
     guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).to_list(10000)
     if not guests:
         raise HTTPException(status_code=400, detail="No guests to export")
@@ -682,6 +678,93 @@ async def export_qr_pdf(event_id: str, user: dict = Depends(get_current_user)):
         buf, media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{ev_name}_qr_passes.pdf"'},
     )
+
+
+
+# ---------- Admin: User Management ----------
+class UserCreateIn(BaseModel):
+    name: str
+    email: EmailStr
+    password: str
+    role: str = "user"  # "admin" or "user"
+
+
+class UserUpdateIn(BaseModel):
+    name: Optional[str] = None
+    role: Optional[str] = None
+    password: Optional[str] = None
+
+
+def _user_doc_to_public(u: dict) -> dict:
+    return {
+        "id": u["id"],
+        "name": u["name"],
+        "email": u["email"],
+        "role": u.get("role", "user"),
+        "created_at": u["created_at"],
+    }
+
+
+@api_router.get("/admin/users")
+async def admin_list_users(_admin: dict = Depends(require_admin)):
+    users = await db.users.find({}, {"_id": 0, "password_hash": 0}).sort("created_at", 1).to_list(1000)
+    return users
+
+
+@api_router.post("/admin/users")
+async def admin_create_user(payload: UserCreateIn, _admin: dict = Depends(require_admin)):
+    if payload.role not in ("admin", "user"):
+        raise HTTPException(status_code=400, detail="Role must be 'admin' or 'user'")
+    if len(payload.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    email = payload.email.lower()
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="Email already exists")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "name": payload.name,
+        "email": email,
+        "password_hash": hash_password(payload.password),
+        "role": payload.role,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.users.insert_one(doc)
+    return _user_doc_to_public(doc)
+
+
+@api_router.put("/admin/users/{user_id}")
+async def admin_update_user(user_id: str, payload: UserUpdateIn,
+                             admin: dict = Depends(require_admin)):
+    target = await db.users.find_one({"id": user_id})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    update = {}
+    if payload.name is not None:
+        update["name"] = payload.name
+    if payload.role is not None:
+        if payload.role not in ("admin", "user"):
+            raise HTTPException(status_code=400, detail="Invalid role")
+        if user_id == admin["id"] and payload.role != "admin":
+            raise HTTPException(status_code=400, detail="Cannot demote yourself")
+        update["role"] = payload.role
+    if payload.password:
+        if len(payload.password) < 6:
+            raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+        update["password_hash"] = hash_password(payload.password)
+    if update:
+        await db.users.update_one({"id": user_id}, {"$set": update})
+    target = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+    return target
+
+
+@api_router.delete("/admin/users/{user_id}")
+async def admin_delete_user(user_id: str, admin: dict = Depends(require_admin)):
+    if user_id == admin["id"]:
+        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    res = await db.users.delete_one({"id": user_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"ok": True}
 
 
 

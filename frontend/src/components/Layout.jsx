@@ -1,9 +1,9 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { SignOut, CalendarBlank, User } from "@phosphor-icons/react";
+import { SignOut, CalendarBlank, User, UsersThree } from "@phosphor-icons/react";
 
 export default function Layout({ children }) {
-  const { user, logout } = useAuth();
+  const { user, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -21,14 +21,29 @@ export default function Layout({ children }) {
             </div>
             <div className="font-heading font-bold text-lg tracking-tight">EventOps</div>
             <span className="hidden sm:inline-block text-[10px] uppercase tracking-widest text-zinc-500 border border-zinc-200 px-1.5 py-0.5 ml-2">
-              Organizer Console
+              {isAdmin ? "Admin Console" : "Team Console"}
             </span>
           </Link>
           {user && user !== false && (
             <div className="flex items-center gap-3">
+              {isAdmin && (
+                <Link to="/admin/users"
+                  className="btn-ghost flex items-center gap-2 text-sm uppercase tracking-wide font-bold"
+                  data-testid="admin-users-link">
+                  <UsersThree size={16} weight="bold" />
+                  <span className="hidden md:inline">Team</span>
+                </Link>
+              )}
               <div className="hidden sm:flex items-center gap-2 text-sm text-zinc-700">
                 <User size={16} weight="bold" />
                 <span data-testid="header-user-email">{user.email}</span>
+                <span className={`text-[10px] uppercase tracking-widest border px-1.5 py-0.5 ${
+                  isAdmin
+                    ? "border-zinc-950 bg-zinc-950 text-white"
+                    : "border-zinc-300 text-zinc-700"
+                }`} data-testid="header-role-badge">
+                  {user.role || "user"}
+                </span>
               </div>
               <button
                 onClick={handleLogout}
@@ -36,7 +51,7 @@ export default function Layout({ children }) {
                 data-testid="logout-button"
               >
                 <SignOut size={16} weight="bold" />
-                <span>Logout</span>
+                <span className="hidden sm:inline">Logout</span>
               </button>
             </div>
           )}
@@ -46,7 +61,7 @@ export default function Layout({ children }) {
       <footer className="border-t border-zinc-200 py-6 mt-12">
         <div className="max-w-7xl mx-auto px-6 text-xs uppercase tracking-widest text-zinc-500 flex justify-between">
           <span>© {new Date().getFullYear()} EventOps</span>
-          <span>Organizer Console v1</span>
+          <span>{isAdmin ? "Admin" : "Team"} Console v1</span>
         </div>
       </footer>
     </div>

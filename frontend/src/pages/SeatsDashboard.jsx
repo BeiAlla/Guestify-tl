@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import Layout from "../components/Layout";
 import { api, formatApiErrorDetail } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import { ArrowLeft, Plus, Trash, Armchair, GridFour, Table, List, X } from "@phosphor-icons/react";
 
 export default function SeatsDashboard() {
   const { id } = useParams();
+  const { isAdmin } = useAuth();
   const [event, setEvent] = useState(null);
   const [tables, setTables] = useState([]);
   const [guests, setGuests] = useState([]);
@@ -94,10 +96,12 @@ export default function SeatsDashboard() {
           </div>
           <div className="flex gap-3">
             <ViewToggle view={view} setView={setView} />
-            <button onClick={() => setAddOpen(true)} className="btn-primary flex items-center gap-2"
-              data-testid="add-table-button">
-              <Plus size={16} weight="bold" /> Add Table
-            </button>
+            {isAdmin && (
+              <button onClick={() => setAddOpen(true)} className="btn-primary flex items-center gap-2"
+                data-testid="add-table-button">
+                <Plus size={16} weight="bold" /> Add Table
+              </button>
+            )}
           </div>
         </div>
 
@@ -107,12 +111,16 @@ export default function SeatsDashboard() {
           <div className="border border-dashed border-zinc-300 p-16 text-center" data-testid="seats-empty">
             <Armchair size={48} className="mx-auto text-zinc-400" weight="thin" />
             <h3 className="font-heading text-xl font-semibold mt-4">No tables yet</h3>
-            <p className="text-zinc-600 text-sm mt-1">Create tables to start assigning guests to seats.</p>
+            <p className="text-zinc-600 text-sm mt-1">
+              {isAdmin
+                ? "Create tables to start assigning guests to seats."
+                : "Ask an admin to add tables for this event."}
+            </p>
           </div>
         ) : view === "grid" ? (
-          <GridView tables={tables} guestsByAssignment={guestsByAssignment} onSeatClick={setAssignFor} onUnassign={unassign} onDeleteTable={removeTable} />
+          <GridView tables={tables} guestsByAssignment={guestsByAssignment} onSeatClick={setAssignFor} onUnassign={unassign} onDeleteTable={removeTable} canDeleteTable={isAdmin} />
         ) : view === "tables" ? (
-          <TablesView tables={tables} guestsByAssignment={guestsByAssignment} onSeatClick={setAssignFor} onUnassign={unassign} onDeleteTable={removeTable} />
+          <TablesView tables={tables} guestsByAssignment={guestsByAssignment} onSeatClick={setAssignFor} onUnassign={unassign} onDeleteTable={removeTable} canDeleteTable={isAdmin} />
         ) : (
           <ListView tables={tables} guests={guests} onUnassign={unassign} />
         )}
@@ -234,7 +242,7 @@ function SeatGrid({ table, guestsByAssignment, onSeatClick, onUnassign }) {
   );
 }
 
-function GridView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDeleteTable }) {
+function GridView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDeleteTable, canDeleteTable }) {
   return (
     <div className="space-y-6">
       <Legend />
@@ -247,7 +255,8 @@ function GridView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDelet
                 <div className="text-xs uppercase tracking-widest text-zinc-500">Capacity {t.capacity}</div>
               </div>
               <button onClick={() => onDeleteTable(t)} className="text-zinc-400 hover:text-red-600"
-                data-testid={`delete-table-${t.id}`}>
+                data-testid={`delete-table-${t.id}`}
+                style={{ display: canDeleteTable ? undefined : "none" }}>
                 <Trash size={16} weight="bold" />
               </button>
             </div>
@@ -259,7 +268,7 @@ function GridView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDelet
   );
 }
 
-function TablesView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDeleteTable }) {
+function TablesView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDeleteTable, canDeleteTable }) {
   return (
     <div className="space-y-6">
       <Legend />
@@ -274,7 +283,8 @@ function TablesView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDel
                   <h3 className="font-heading text-lg font-bold">{t.name}</h3>
                   <div className="text-xs uppercase tracking-widest text-zinc-500">{t.capacity} seats</div>
                 </div>
-                <button onClick={() => onDeleteTable(t)} className="text-zinc-400 hover:text-red-600">
+                <button onClick={() => onDeleteTable(t)} className="text-zinc-400 hover:text-red-600"
+                  style={{ display: canDeleteTable ? undefined : "none" }}>
                   <Trash size={16} weight="bold" />
                 </button>
               </div>

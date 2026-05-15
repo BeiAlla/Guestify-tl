@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Layout from "../components/Layout";
 import { api, formatApiErrorDetail } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import { Plus, CalendarBlank, MapPin, ArrowRight, Trash, X } from "@phosphor-icons/react";
 
 const EVENT_IMAGES = [
@@ -17,6 +18,7 @@ function pickImage(id) {
 }
 
 export default function EventsList() {
+  const { isAdmin } = useAuth();
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -70,7 +72,8 @@ export default function EventsList() {
             <p className="text-zinc-600 mt-2">Manage every event you organize from a single console.</p>
           </div>
           <button onClick={() => setOpen(true)} className="btn-primary flex items-center gap-2"
-            data-testid="create-event-button">
+            data-testid="create-event-button"
+            style={{ display: isAdmin ? undefined : "none" }}>
             <Plus size={16} weight="bold" /> New Event
           </button>
         </div>
@@ -85,11 +88,17 @@ export default function EventsList() {
           <div className="border border-dashed border-zinc-300 p-16 text-center" data-testid="empty-events-state">
             <CalendarBlank size={48} className="mx-auto text-zinc-400" weight="thin" />
             <h3 className="font-heading text-xl font-semibold mt-4">No events yet</h3>
-            <p className="text-zinc-600 text-sm mt-1">Create your first event to start managing guests and seating.</p>
-            <button onClick={() => setOpen(true)} className="btn-primary mt-6 inline-flex items-center gap-2"
-              data-testid="empty-create-event-button">
-              <Plus size={16} weight="bold" /> Create Event
-            </button>
+            <p className="text-zinc-600 text-sm mt-1">
+              {isAdmin
+                ? "Create your first event to start managing guests and seating."
+                : "Ask an admin to create the first event."}
+            </p>
+            {isAdmin && (
+              <button onClick={() => setOpen(true)} className="btn-primary mt-6 inline-flex items-center gap-2"
+                data-testid="empty-create-event-button">
+                <Plus size={16} weight="bold" /> Create Event
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" data-testid="events-grid">
@@ -122,8 +131,10 @@ export default function EventsList() {
                       data-testid={`open-event-${ev.id}`}>
                       Open <ArrowRight size={14} weight="bold" />
                     </Link>
-                    <button onClick={() => removeEvent(ev.id)} className="text-zinc-400 hover:text-red-600 transition-colors"
-                      data-testid={`delete-event-${ev.id}`}>
+                    <button onClick={() => removeEvent(ev.id)}
+                      className="text-zinc-400 hover:text-red-600 transition-colors"
+                      data-testid={`delete-event-${ev.id}`}
+                      style={{ display: isAdmin ? undefined : "none" }}>
                       <Trash size={16} weight="bold" />
                     </button>
                   </div>

@@ -1,0 +1,54 @@
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { SignOut, CalendarBlank, User } from "@phosphor-icons/react";
+
+export default function Layout({ children }) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login");
+  };
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col">
+      <header className="border-b border-zinc-200 bg-white sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+          <Link to="/events" className="flex items-center gap-3" data-testid="brand-home-link">
+            <div className="w-8 h-8 bg-zinc-950 flex items-center justify-center">
+              <CalendarBlank size={18} color="#ffffff" weight="bold" />
+            </div>
+            <div className="font-heading font-bold text-lg tracking-tight">EventOps</div>
+            <span className="hidden sm:inline-block text-[10px] uppercase tracking-widest text-zinc-500 border border-zinc-200 px-1.5 py-0.5 ml-2">
+              Organizer Console
+            </span>
+          </Link>
+          {user && user !== false && (
+            <div className="flex items-center gap-3">
+              <div className="hidden sm:flex items-center gap-2 text-sm text-zinc-700">
+                <User size={16} weight="bold" />
+                <span data-testid="header-user-email">{user.email}</span>
+              </div>
+              <button
+                onClick={handleLogout}
+                className="btn-secondary flex items-center gap-2"
+                data-testid="logout-button"
+              >
+                <SignOut size={16} weight="bold" />
+                <span>Logout</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+      <main className="flex-1">{children}</main>
+      <footer className="border-t border-zinc-200 py-6 mt-12">
+        <div className="max-w-7xl mx-auto px-6 text-xs uppercase tracking-widest text-zinc-500 flex justify-between">
+          <span>© {new Date().getFullYear()} EventOps</span>
+          <span>Organizer Console v1</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

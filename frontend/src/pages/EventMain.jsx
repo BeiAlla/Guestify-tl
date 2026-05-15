@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import Layout from "../components/Layout";
 import { api, formatApiErrorDetail } from "../lib/api";
+import { connectPrinter, disconnectPrinter, getPrinterStatus, isBluetoothSupported, printQrTicket } from "../lib/btPrinter";
 import {
   QrCode, ArrowLeft, ArrowRight, CheckCircle, Users, Armchair,
-  CalendarBlank, MapPin, X, Camera
+  CalendarBlank, MapPin, X, Camera, Printer, Bluetooth, BluetoothSlash
 } from "@phosphor-icons/react";
 
 export default function EventMain() {
@@ -142,6 +143,51 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
   const [error, setError] = useState("");
   const [manualToken, setManualToken] = useState("");
   const [busy, setBusy] = useState(false);
+  const [printer, setPrinter] = useState(getPrinterStatus());
+  const [printStatus, setPrintStatus] = useState(""); // "", "printing", "ok", "error: ..."
+  const [autoPrint, setAutoPrint] = useState(() => {
+    return typeof localStorage !== "undefined" && localStorage.getItem("eventops_auto_print") === "1";
+  });
+
+  const refreshPrinter = () => setPrinter(getPrinterStatus());
+
+  const handleConnect = async () => {
+    setPrintStatus("");
+    try {
+      await connectPrinter();
+      refreshPrinter();
+    } catch (e) {
+      setPrintStatus("error: " + (e.message || "Connect failed"));
+    }
+  };
+
+  const handleDisconnect = () => {
+    disconnectPrinter();
+    refreshPrinter();
+  };
+
+  const toggleAutoPrint = () => {
+    const next = !autoPrint;
+    setAutoPrint(next);
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("eventops_auto_print", next ? "1" : "0");
+    }
+  };
+
+  const handlePrint = async (guest) => {
+    if (!guest) return;
+    setPrintStatus("printing");
+    try {
+      await printQrTicket({
+        qrData: guest.qr_token,
+        seatLabel: guest.seat_label || "",
+        title: guest.name || "",
+      });
+      setPrintStatus("ok");
+    } catch (e) {
+      setPrintStatus("error: " + (e.message || "Print failed"));
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -161,6 +207,7 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
             if (stopped) return;
             stopped = true;
             try { await scanner.stop(); } catch {}
+            try { scanner.clear(); } catch {}
             await processToken(decodedText);
           },
           () => {}
@@ -175,7 +222,14 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
       stopped = true;
       const s = scannerRef.current;
       if (s) {
-        s.stop().then(() => s.clear()).catch(() => {});
+        try {
+          const p = s.stop();
+          if (p && typeof p.then === "function") {
+            p.then(() => { try { s.clear(); } catch {} }).catch(() => {});
+          }
+        } catch {
+          // scanner wasn't running — ignore
+        }
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,9 +238,14 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
   const processToken = async (token) => {
     setBusy(true);
     setError("");
+    setPrintStatus("");
     try {
       const { data } = await api.post(`/events/${eventId}/check-in`, { qr_token: token.trim() });
       onResult({ ok: true, guest: data });
+      if (autoPrint && getPrinterStatus().connected) {
+        // Fire-and-forget — UI shows status
+        handlePrint(data);
+      }
     } catch (e) {
       onResult({ ok: false, error: formatApiErrorDetail(e.response?.data?.detail) });
     } finally {
@@ -213,11 +272,33 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
           {error && <div className="border border-yellow-500 bg-yellow-50 text-yellow-800 px-3 py-2 text-sm">{error}</div>}
 
           {lastResult && lastResult.ok && (
-            <div className="border border-emerald-500 bg-emerald-50 text-emerald-800 px-3 py-3" data-testid="scan-success">
+            <div className="border border-emerald-500 bg-emerald-50 text-emerald-800 px-3 py-3 space-y-3" data-testid="scan-success">
               <div className="flex items-center gap-2 font-bold uppercase tracking-wide text-sm">
                 <CheckCircle size={18} weight="fill" /> Checked-in
               </div>
-              <div className="text-sm mt-1">{lastResult.guest.name}</div>
+              <div>
+                <div className="text-sm font-medium text-zinc-950">{lastResult.guest.name}</div>
+                {lastResult.guest.partner_name !== undefined && lastResult.guest.partner_name !== null && (
+                  <div className="text-xs text-zinc-600">+ {lastResult.guest.partner_name || "Partner"}</div>
+                )}
+                {lastResult.guest.seat_label && (
+                  <div className="text-xs uppercase tracking-widest text-zinc-700 mt-1">Seat {lastResult.guest.seat_label}</div>
+                )}
+              </div>
+              <button
+                onClick={() => handlePrint(lastResult.guest)}
+                disabled={!printer.connected || printStatus === "printing"}
+                className="w-full bg-zinc-950 text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed px-4 py-2.5 flex items-center justify-center gap-2 uppercase tracking-wide font-bold text-sm"
+                data-testid="print-qr-button">
+                <Printer size={16} weight="bold" />
+                {printStatus === "printing" ? "Printing…" : printer.connected ? "Print QR" : "Printer Not Connected"}
+              </button>
+              {printStatus === "ok" && (
+                <div className="text-xs uppercase tracking-widest text-emerald-700">✓ Printed</div>
+              )}
+              {printStatus.startsWith("error:") && (
+                <div className="text-xs text-red-700 break-words">{printStatus}</div>
+              )}
             </div>
           )}
           {lastResult && !lastResult.ok && (
@@ -225,6 +306,44 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
               {lastResult.error || "Unknown error"}
             </div>
           )}
+
+          {/* Bluetooth Printer Section */}
+          <div className="border-t border-zinc-200 pt-4 space-y-2" data-testid="printer-section">
+            <div className="flex items-center justify-between">
+              <label className="label-flat !mb-0 flex items-center gap-1.5">
+                {printer.connected
+                  ? <><Bluetooth size={12} weight="bold" className="text-emerald-700" /> Printer Connected</>
+                  : <><BluetoothSlash size={12} weight="bold" className="text-zinc-500" /> Bluetooth Printer</>}
+              </label>
+              <label className="flex items-center gap-1 text-xs uppercase tracking-widest text-zinc-600 cursor-pointer">
+                <input type="checkbox" checked={autoPrint} onChange={toggleAutoPrint}
+                  className="accent-zinc-950" data-testid="auto-print-toggle" />
+                Auto
+              </label>
+            </div>
+            {!isBluetoothSupported() ? (
+              <div className="text-xs text-zinc-500 border border-yellow-300 bg-yellow-50 text-yellow-800 px-2 py-1.5">
+                Web Bluetooth not supported. Use Chrome on Android or desktop.
+              </div>
+            ) : printer.connected ? (
+              <div className="flex gap-2">
+                <div className="flex-1 text-xs uppercase tracking-widest text-zinc-700 px-3 py-2 bg-zinc-100 truncate" data-testid="printer-name">
+                  {printer.name || "Connected"}
+                </div>
+                <button onClick={handleDisconnect}
+                  className="btn-secondary !px-3 !py-2 text-xs"
+                  data-testid="disconnect-printer-button">
+                  Disconnect
+                </button>
+              </div>
+            ) : (
+              <button onClick={handleConnect}
+                className="btn-secondary w-full flex items-center justify-center gap-2"
+                data-testid="connect-printer-button">
+                <Bluetooth size={14} weight="bold" /> Connect Bluetooth Printer
+              </button>
+            )}
+          </div>
 
           <div className="border-t border-zinc-200 pt-4 space-y-2">
             <label className="label-flat">Manual Entry</label>

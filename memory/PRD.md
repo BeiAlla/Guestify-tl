@@ -37,6 +37,13 @@
 - ✅ **Import / Export (2026-05-15)**: CSV + Excel import (skip dupes by name+contact, auto-create tables), CSV template download, PDF export (A4 8-up), ZIP-of-PNG export. Disabled wildcard CORS to fix browser preflight.
 - ✅ **Role-based access (2026-05-15)**: Private team system. Admins have full CRUD + user management at `/admin/users`. Users see all events, can scan QR, update guest status, assign/unassign seats. Public self-registration disabled.
 - ✅ **One-click upload + QR (2026-05-15)**: After import, modal shows 4 download options filtered to the newly imported guests (`?ids=...`). Filenames include table & seat. NEW formats: **PDF Cards** (1 branded badge per A4 page) & **WhatsApp Cards ZIP** (1080×1080 PNG ready-to-send per guest).
+- ✅ **Bluetooth print + Split seating + Partner + Attendance (2026-05-15)**:
+   - **Bluetooth ESC/POS printing** from Scanner modal — auto-print QR + seat number after check-in (Web Bluetooth API, Chrome only). Auto-print toggle persists in localStorage.
+   - **Seat Dashboard tabs**: "With Tables" (round/grid/list views) & "No Tables / Open" (Theater rows A1..Bn + free Open Zones).
+   - **Section types**: `table` (existing), `row` (theater rows × seats), `open` (zone tagging, no seat #).
+   - **Partner** field on Guest — 1 invitation = 2 people, displayed as "Name + Partner". Seat field accepts `S1+S2` (multi-seat); assign modal auto-allocates adjacent seat for duo guests.
+   - **Attendance PDF**: 3 modes — combined / attended only / not_attended.
+   - Backwards-compatible: legacy tables backfill `type="table"`.
 
 ## Known Minor Issues (LOW priority)
 - Modals close on backdrop click + X button. No Escape-key handler yet — purely cosmetic UX nit.

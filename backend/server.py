@@ -151,6 +151,7 @@ class Event(EventIn):
 class GuestIn(BaseModel):
     name: str
     contact: Optional[str] = None
+    partner_name: Optional[str] = None
     table_id: Optional[str] = None
     seat_label: Optional[str] = None
 
@@ -158,6 +159,7 @@ class GuestIn(BaseModel):
 class GuestUpdate(BaseModel):
     name: Optional[str] = None
     contact: Optional[str] = None
+    partner_name: Optional[str] = None
     status: Optional[str] = None  # invited | confirmed | checked_in
     table_id: Optional[str] = None
     seat_label: Optional[str] = None
@@ -168,6 +170,7 @@ class Guest(BaseModel):
     event_id: str
     name: str
     contact: Optional[str] = None
+    partner_name: Optional[str] = None
     status: str = "invited"
     table_id: Optional[str] = None
     seat_label: Optional[str] = None
@@ -179,6 +182,8 @@ class Guest(BaseModel):
 class TableIn(BaseModel):
     name: str
     capacity: int = 8
+    type: str = "table"   # "table" | "row" | "open"
+    rows: int = 1         # used when type == "row"
 
 
 class Table(TableIn):
@@ -293,10 +298,15 @@ async def _assert_event_exists(event_id: str):
 @api_router.post("/events/{event_id}/tables", response_model=Table)
 async def create_table(event_id: str, payload: TableIn, user: dict = Depends(require_admin)):
     await _assert_event_exists(event_id)
+    if payload.type not in ("table", "row", "open"):
+        raise HTTPException(status_code=400, detail="Invalid section type")
     t_id = str(uuid.uuid4())
     doc = {
         "id": t_id, "event_id": event_id,
-        "name": payload.name, "capacity": payload.capacity,
+        "name": payload.name,
+        "capacity": max(1, payload.capacity),
+        "type": payload.type,
+        "rows": max(1, payload.rows) if payload.type == "row" else 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.tables.insert_one(doc)
@@ -308,7 +318,12 @@ async def create_table(event_id: str, payload: TableIn, user: dict = Depends(req
 async def list_tables(event_id: str, user: dict = Depends(get_current_user)):
     await _assert_event_exists(event_id)
     cur = db.tables.find({"event_id": event_id}, {"_id": 0}).sort("created_at", 1)
-    return await cur.to_list(1000)
+    docs = await cur.to_list(1000)
+    # Backfill defaults for legacy docs
+    for d in docs:
+        d.setdefault("type", "table")
+        d.setdefault("rows", 1)
+    return docs
 
 
 @api_router.delete("/events/{event_id}/tables/{table_id}")
@@ -335,6 +350,7 @@ async def create_guest(event_id: str, payload: GuestIn, user: dict = Depends(req
         "event_id": event_id,
         "name": payload.name,
         "contact": payload.contact,
+        "partner_name": payload.partner_name or None,
         "status": "invited",
         "table_id": payload.table_id,
         "seat_label": payload.seat_label,
@@ -420,7 +436,7 @@ async def event_stats(event_id: str, user: dict = Depends(get_current_user)):
 
 # ---------- Import / Export ----------
 ALLOWED_STATUSES = {"invited", "confirmed", "checked_in", "absent"}
-IMPORT_COLUMNS = ["name", "contact", "status", "table_name", "seat_label"]
+IMPORT_COLUMNS = ["name", "contact", "partner_name", "status", "table_name", "seat_label"]
 
 
 def _normalize(value):
@@ -478,9 +494,9 @@ async def import_template(event_id: str, user: dict = Depends(require_admin)):
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(IMPORT_COLUMNS)
-    writer.writerow(["John Doe", "john@example.com", "invited", "VIP 1", "S1"])
-    writer.writerow(["Jane Smith", "+62 812 3456 7890", "confirmed", "VIP 1", "S2"])
-    writer.writerow(["Bob Wilson", "bob@example.com", "", "", ""])
+    writer.writerow(["John Doe", "john@example.com", "", "invited", "VIP 1", "S1"])
+    writer.writerow(["Bpk Ahmad", "+62 812 3456 7890", "Ibu Siti", "confirmed", "VIP 1", "S2+S3"])
+    writer.writerow(["Bob Wilson", "bob@example.com", "", "", "", ""])
     return StreamingResponse(
         io.BytesIO(buf.getvalue().encode("utf-8")),
         media_type="text/csv",
@@ -521,6 +537,7 @@ async def import_guests(
     for idx, row in enumerate(rows, start=2):  # row 1 = header
         name = _normalize(row.get("name"))
         contact = _normalize(row.get("contact"))
+        partner_name = _normalize(row.get("partner_name"))
         status_val = _normalize(row.get("status")).lower() or "invited"
         table_name = _normalize(row.get("table_name"))
         seat_label = _normalize(row.get("seat_label"))
@@ -560,6 +577,7 @@ async def import_guests(
             "event_id": event_id,
             "name": name,
             "contact": contact or None,
+            "partner_name": partner_name or None,
             "status": status_val,
             "table_id": table_id,
             "seat_label": seat_label or None,
@@ -875,6 +893,119 @@ async def export_qr_whatsapp_zip(event_id: str, ids: Optional[str] = None,
         buf, media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{ev_name}_whatsapp_cards.zip"'},
     )
+
+
+@api_router.get("/events/{event_id}/guests/export-attendance-pdf")
+async def export_attendance_pdf(event_id: str, mode: str = "combined",
+                                 user: dict = Depends(require_admin)):
+    """Export attendance report.
+    mode: 'combined' (default) shows both sections, 'attended' only checked-in,
+    'not_attended' only invited/confirmed/absent.
+    """
+    if mode not in ("combined", "attended", "not_attended"):
+        raise HTTPException(status_code=400, detail="Invalid mode")
+    ev = await _assert_event_exists(event_id)
+    guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).sort("name", 1).to_list(10000)
+    tables = await db.tables.find({"event_id": event_id}, {"_id": 0}).to_list(1000)
+    table_by_id = {t["id"]: t["name"] for t in tables}
+
+    attended = [g for g in guests if g.get("status") == "checked_in"]
+    not_attended = [g for g in guests if g.get("status") != "checked_in"]
+
+    buf = io.BytesIO()
+    page_w, page_h = A4
+    c = canvas.Canvas(buf, pagesize=A4)
+
+    def draw_page_header(title: str, count_text: str):
+        c.setFillColorRGB(0.05, 0.05, 0.07)
+        c.rect(0, page_h - 70, page_w, 70, stroke=0, fill=1)
+        c.setFillColorRGB(1, 1, 1)
+        c.setFont("Helvetica-Bold", 18)
+        c.drawString(40, page_h - 30, ev["name"])
+        c.setFont("Helvetica", 10)
+        c.drawString(40, page_h - 50, title.upper() + " · " + count_text)
+        c.setFillColorRGB(0.05, 0.05, 0.07)
+
+    def draw_table_header(y: float):
+        c.setFont("Helvetica-Bold", 9)
+        c.setFillColorRGB(0.05, 0.05, 0.07)
+        c.line(40, y - 2, page_w - 40, y - 2)
+        c.drawString(45, y + 4, "NAME")
+        c.drawString(220, y + 4, "CONTACT")
+        c.drawString(360, y + 4, "TABLE")
+        c.drawString(440, y + 4, "SEAT")
+        c.drawString(500, y + 4, "TIME")
+        c.line(40, y - 2, page_w - 40, y - 2)
+        c.setLineWidth(2)
+        c.line(40, y - 4, page_w - 40, y - 4)
+        c.setLineWidth(1)
+
+    def draw_section(title: str, rows: list):
+        nonlocal_y = [page_h - 90]
+        draw_page_header(title, f"{len(rows)} guests")
+        nonlocal_y[0] = page_h - 100
+        draw_table_header(nonlocal_y[0] - 18)
+        y = nonlocal_y[0] - 36
+
+        c.setFont("Helvetica", 9)
+        for g in rows:
+            if y < 60:
+                c.showPage()
+                draw_page_header(title, f"{len(rows)} guests")
+                y = page_h - 100
+                draw_table_header(y - 18)
+                y -= 36
+                c.setFont("Helvetica", 9)
+
+            name = g["name"]
+            if g.get("partner_name") is not None:
+                pname = g["partner_name"] or "Partner"
+                name += f" + {pname}"
+            c.drawString(45, y, name[:32])
+            c.drawString(220, y, (g.get("contact") or "—")[:24])
+            t_name = table_by_id.get(g.get("table_id"), "—")
+            c.drawString(360, y, t_name[:15])
+            c.drawString(440, y, (g.get("seat_label") or "—")[:10])
+            t_in = g.get("checked_in_at")
+            if t_in:
+                try:
+                    dt = datetime.fromisoformat(t_in.replace("Z", "+00:00"))
+                    t_in = dt.strftime("%H:%M:%S")
+                except Exception:
+                    t_in = (t_in or "")[:8]
+            else:
+                t_in = "—"
+            c.drawString(500, y, str(t_in)[:14])
+            c.line(40, y - 4, page_w - 40, y - 4)
+            c.setStrokeColorRGB(0.9, 0.9, 0.92)
+            y -= 18
+            c.setStrokeColorRGB(0.05, 0.05, 0.07)
+
+        # Summary
+        if y < 80:
+            c.showPage()
+            y = page_h - 100
+        c.setFont("Helvetica-Bold", 10)
+        c.drawString(40, y - 20, f"Total {title}: {len(rows)}")
+
+    if mode == "combined":
+        draw_section("Attended", attended)
+        c.showPage()
+        draw_section("Not Attended", not_attended)
+    elif mode == "attended":
+        draw_section("Attended", attended)
+    else:
+        draw_section("Not Attended", not_attended)
+
+    c.save()
+    buf.seek(0)
+    ev_name = _safe_filename(ev["name"])
+    fname = f"{ev_name}_attendance_{mode}.pdf"
+    return StreamingResponse(
+        buf, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
 
 
 

@@ -13,7 +13,7 @@ export default function GuestDatabase() {
   const [guests, setGuests] = useState([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", contact: "" });
+  const [form, setForm] = useState({ name: "", contact: "", partner_name: "", has_partner: false });
   const [editingId, setEditingId] = useState(null);
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
@@ -51,14 +51,19 @@ export default function GuestDatabase() {
   const submit = async (e) => {
     e.preventDefault();
     try {
+      const payload = {
+        name: form.name,
+        contact: form.contact || null,
+        partner_name: form.has_partner ? (form.partner_name || "Partner") : null,
+      };
       if (editingId) {
-        await api.put(`/events/${id}/guests/${editingId}`, form);
+        await api.put(`/events/${id}/guests/${editingId}`, payload);
       } else {
-        await api.post(`/events/${id}/guests`, form);
+        await api.post(`/events/${id}/guests`, payload);
       }
       setOpen(false);
       setEditingId(null);
-      setForm({ name: "", contact: "" });
+      setForm({ name: "", contact: "", partner_name: "", has_partner: false });
       load();
     } catch (e) {
       setError(formatApiErrorDetail(e.response?.data?.detail));
@@ -78,7 +83,12 @@ export default function GuestDatabase() {
 
   const startEdit = (g) => {
     setEditingId(g.id);
-    setForm({ name: g.name, contact: g.contact || "" });
+    setForm({
+      name: g.name,
+      contact: g.contact || "",
+      partner_name: g.partner_name || "",
+      has_partner: g.partner_name !== null && g.partner_name !== undefined,
+    });
     setOpen(true);
   };
 
@@ -128,7 +138,10 @@ export default function GuestDatabase() {
                   {exportMenuOpen && (
                     <>
                       <div className="fixed inset-0 z-10" onClick={() => setExportMenuOpen(false)} />
-                      <div className="absolute right-0 top-full mt-1 bg-white border border-zinc-900 w-72 z-20 shadow-[4px_4px_0_0_#18181b]" data-testid="export-menu">
+                      <div className="absolute right-0 top-full mt-1 bg-white border border-zinc-900 w-80 z-20 shadow-[4px_4px_0_0_#18181b] max-h-[80vh] overflow-y-auto" data-testid="export-menu">
+                        <div className="bg-zinc-50 px-4 py-2 text-[10px] uppercase tracking-widest font-bold text-zinc-600 border-b border-zinc-200">
+                          QR Passes
+                        </div>
                         <a href={`${API}/events/${id}/guests/export-qr-pdf`} target="_blank" rel="noopener"
                           onClick={() => setExportMenuOpen(false)}
                           className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 border-b border-zinc-100 text-sm"
@@ -161,7 +174,7 @@ export default function GuestDatabase() {
                         </a>
                         <a href={`${API}/events/${id}/guests/export-qr-zip`} target="_blank" rel="noopener"
                           onClick={() => setExportMenuOpen(false)}
-                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 text-sm"
+                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 text-sm border-b border-zinc-200"
                           data-testid="export-zip-link">
                           <FileZip size={18} weight="bold" />
                           <div>
@@ -169,11 +182,47 @@ export default function GuestDatabase() {
                             <div className="text-xs text-zinc-500">Raw QR per guest</div>
                           </div>
                         </a>
+                        <div className="bg-zinc-50 px-4 py-2 text-[10px] uppercase tracking-widest font-bold text-zinc-600 border-b border-zinc-200">
+                          Attendance Report
+                        </div>
+                        <a href={`${API}/events/${id}/guests/export-attendance-pdf?mode=combined`}
+                          target="_blank" rel="noopener"
+                          onClick={() => setExportMenuOpen(false)}
+                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 text-sm border-b border-zinc-100"
+                          data-testid="export-attendance-combined">
+                          <FilePdf size={18} weight="bold" />
+                          <div>
+                            <div className="font-medium">PDF · Combined</div>
+                            <div className="text-xs text-zinc-500">Attended + Not Attended</div>
+                          </div>
+                        </a>
+                        <a href={`${API}/events/${id}/guests/export-attendance-pdf?mode=attended`}
+                          target="_blank" rel="noopener"
+                          onClick={() => setExportMenuOpen(false)}
+                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 text-sm border-b border-zinc-100"
+                          data-testid="export-attendance-attended">
+                          <FilePdf size={18} weight="bold" />
+                          <div>
+                            <div className="font-medium">PDF · Attended Only</div>
+                            <div className="text-xs text-zinc-500">Guests who checked-in</div>
+                          </div>
+                        </a>
+                        <a href={`${API}/events/${id}/guests/export-attendance-pdf?mode=not_attended`}
+                          target="_blank" rel="noopener"
+                          onClick={() => setExportMenuOpen(false)}
+                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 text-sm"
+                          data-testid="export-attendance-absent">
+                          <FilePdf size={18} weight="bold" />
+                          <div>
+                            <div className="font-medium">PDF · Not Attended</div>
+                            <div className="text-xs text-zinc-500">No-shows / pending</div>
+                          </div>
+                        </a>
                       </div>
                     </>
                   )}
                 </div>
-                <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "" }); setOpen(true); }}
+                <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "", partner_name: "", has_partner: false }); setOpen(true); }}
                   className="btn-primary flex items-center gap-2" data-testid="add-guest-button">
                   <Plus size={16} weight="bold" /> Add Guest
                 </button>
@@ -227,7 +276,18 @@ export default function GuestDatabase() {
                 <tr><td colSpan={5} className="p-8 text-center text-sm text-zinc-500">No guests match.</td></tr>
               ) : filtered.map((g) => (
                 <tr key={g.id} className="border-b border-zinc-100 hover:bg-zinc-50" data-testid={`guest-row-${g.id}`}>
-                  <td className="px-4 py-3 font-medium">{g.name}</td>
+                  <td className="px-4 py-3 font-medium">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span>{g.name}</span>
+                      {g.partner_name !== null && g.partner_name !== undefined && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 border border-purple-400 text-purple-700 bg-purple-50 text-[10px] font-bold uppercase tracking-widest"
+                          title={`Partner: ${g.partner_name || "Partner"}`}
+                          data-testid={`partner-badge-${g.id}`}>
+                          +1 {g.partner_name ? `· ${g.partner_name}` : ""}
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-zinc-700">{g.contact || "—"}</td>
                   <td className="px-4 py-3">
                     <select value={g.status} onChange={(e) => setStatus(g, e.target.value)}
@@ -292,6 +352,27 @@ export default function GuestDatabase() {
               <input className="input-flat" value={form.contact}
                 onChange={(e) => setForm({ ...form, contact: e.target.value })}
                 data-testid="guest-contact-input" />
+            </div>
+            <div className="border-t border-zinc-200 pt-4">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={form.has_partner}
+                  onChange={(e) => setForm({ ...form, has_partner: e.target.checked })}
+                  className="accent-zinc-950 w-4 h-4"
+                  data-testid="has-partner-checkbox" />
+                <span className="text-sm font-medium">Undangan untuk 2 orang (with partner)</span>
+              </label>
+              {form.has_partner && (
+                <div className="mt-3">
+                  <label className="label-flat">Partner Name (optional)</label>
+                  <input className="input-flat" value={form.partner_name}
+                    onChange={(e) => setForm({ ...form, partner_name: e.target.value })}
+                    placeholder='Empty = displayed as "Partner"'
+                    data-testid="partner-name-input" />
+                  <div className="text-xs text-zinc-500 mt-1">
+                    System will allocate 2 adjacent seats. Use seat format <code className="bg-zinc-100 px-1">S1+S2</code>.
+                  </div>
+                </div>
+              )}
             </div>
             <button type="submit" className="btn-primary w-full" data-testid="submit-guest">
               {editingId ? "Save" : "Add Guest"}

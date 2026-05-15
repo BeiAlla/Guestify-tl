@@ -3,7 +3,14 @@ import { useParams, Link } from "react-router-dom";
 import Layout from "../components/Layout";
 import { api, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { ArrowLeft, Plus, Trash, Armchair, GridFour, Table, List, X } from "@phosphor-icons/react";
+import {
+  ArrowLeft, Plus, Trash, Armchair, GridFour, Table as TableIcon, List,
+  X, Buildings, FilmStrip, Tag
+} from "@phosphor-icons/react";
+
+const TYPE_TABLE = "table";
+const TYPE_ROW = "row";
+const TYPE_OPEN = "open";
 
 export default function SeatsDashboard() {
   const { id } = useParams();
@@ -11,12 +18,12 @@ export default function SeatsDashboard() {
   const [event, setEvent] = useState(null);
   const [tables, setTables] = useState([]);
   const [guests, setGuests] = useState([]);
-  const [view, setView] = useState("grid"); // grid | tables | list
+  const [tab, setTab] = useState("tables"); // tables | open
+  const [view, setView] = useState("grid"); // grid | round | list — only for table tab
   const [error, setError] = useState("");
   const [addOpen, setAddOpen] = useState(false);
-  const [tableName, setTableName] = useState("");
-  const [tableCap, setTableCap] = useState(8);
-  const [assignFor, setAssignFor] = useState(null); // {tableId, seatLabel}
+  const [addForm, setAddForm] = useState({ name: "", type: TYPE_TABLE, capacity: 8, rows: 1 });
+  const [assignFor, setAssignFor] = useState(null);
 
   const load = async () => {
     try {
@@ -34,11 +41,30 @@ export default function SeatsDashboard() {
   };
   useEffect(() => { load(); }, [id]);
 
+  const tableSections = tables.filter((t) => (t.type || TYPE_TABLE) === TYPE_TABLE);
+  const openSections = tables.filter((t) => (t.type || TYPE_TABLE) !== TYPE_TABLE);
+
+  // Map seats: "S1+S2" splits to ["S1","S2"]; "A1" stands alone
   const guestsByAssignment = useMemo(() => {
     const map = new Map();
     for (const g of guests) {
       if (g.table_id && g.seat_label) {
-        map.set(`${g.table_id}::${g.seat_label}`, g);
+        const seats = g.seat_label.split("+").map((s) => s.trim()).filter(Boolean);
+        for (const s of seats) {
+          map.set(`${g.table_id}::${s}`, g);
+        }
+      }
+    }
+    return map;
+  }, [guests]);
+
+  const guestsByTable = useMemo(() => {
+    const map = new Map();
+    for (const g of guests) {
+      if (g.table_id) {
+        const arr = map.get(g.table_id) || [];
+        arr.push(g);
+        map.set(g.table_id, arr);
       }
     }
     return map;
@@ -46,12 +72,19 @@ export default function SeatsDashboard() {
 
   const unassignedGuests = guests.filter((g) => !g.table_id);
 
-  const createTable = async (e) => {
+  const createSection = async (e) => {
     e.preventDefault();
-    if (!tableName.trim()) return;
+    if (!addForm.name.trim()) return;
     try {
-      await api.post(`/events/${id}/tables`, { name: tableName, capacity: Number(tableCap) || 8 });
-      setTableName(""); setTableCap(8); setAddOpen(false);
+      const body = {
+        name: addForm.name.trim(),
+        type: addForm.type,
+        capacity: Number(addForm.capacity) || 8,
+        rows: Number(addForm.rows) || 1,
+      };
+      await api.post(`/events/${id}/tables`, body);
+      setAddForm({ name: "", type: TYPE_TABLE, capacity: 8, rows: 1 });
+      setAddOpen(false);
       load();
     } catch (e) {
       setError(formatApiErrorDetail(e.response?.data?.detail));
@@ -59,17 +92,26 @@ export default function SeatsDashboard() {
   };
 
   const removeTable = async (t) => {
-    if (!window.confirm(`Delete table "${t.name}"?`)) return;
+    if (!window.confirm(`Delete "${t.name}"?`)) return;
     await api.delete(`/events/${id}/tables/${t.id}`);
     load();
   };
 
-  const assignGuest = async (guestId) => {
+  const assignGuest = async (guestId, seatLabel) => {
     if (!assignFor) return;
     await api.put(`/events/${id}/guests/${guestId}`, {
-      table_id: assignFor.tableId, seat_label: assignFor.seatLabel,
+      table_id: assignFor.tableId,
+      seat_label: seatLabel,
     });
     setAssignFor(null);
+    load();
+  };
+
+  const assignGuestToOpenZone = async (guestId, tableId) => {
+    await api.put(`/events/${id}/guests/${guestId}`, {
+      table_id: tableId,
+      seat_label: null,
+    });
     load();
   };
 
@@ -86,96 +128,228 @@ export default function SeatsDashboard() {
           <ArrowLeft size={14} weight="bold" /> Back to Event
         </Link>
 
-        <div className="flex items-end justify-between flex-wrap gap-6 mb-8">
+        <div className="flex items-end justify-between flex-wrap gap-6 mb-6">
           <div>
             <div className="text-xs uppercase tracking-[0.3em] text-zinc-500 mb-2">Page 2 · Seat Dashboard</div>
             <h1 className="font-heading text-4xl md:text-5xl font-bold tracking-tight text-zinc-950">
               {event?.name ?? "Loading…"}
             </h1>
-            <p className="text-zinc-600 mt-2">{tables.length} tables · {guests.length} guests · {guestsByAssignment.size} assigned</p>
+            <p className="text-zinc-600 mt-2">
+              {tableSections.length} tables · {openSections.length} open sections · {guests.length} guests
+            </p>
           </div>
-          <div className="flex gap-3">
-            <ViewToggle view={view} setView={setView} />
-            {isAdmin && (
-              <button onClick={() => setAddOpen(true)} className="btn-primary flex items-center gap-2"
-                data-testid="add-table-button">
-                <Plus size={16} weight="bold" /> Add Table
-              </button>
-            )}
-          </div>
+          {isAdmin && (
+            <button onClick={() => { setAddForm({ name: "", type: tab === "open" ? TYPE_ROW : TYPE_TABLE, capacity: 8, rows: 1 }); setAddOpen(true); }}
+              className="btn-primary flex items-center gap-2" data-testid="add-section-button">
+              <Plus size={16} weight="bold" /> Add Section
+            </button>
+          )}
+        </div>
+
+        {/* Tabs */}
+        <div className="flex border border-zinc-300 mb-6 max-w-md" data-testid="seat-tabs">
+          <button onClick={() => setTab("tables")}
+            className={`flex-1 px-4 py-3 text-xs uppercase tracking-wider font-bold flex items-center justify-center gap-2 ${
+              tab === "tables" ? "bg-zinc-950 text-white" : "bg-white text-zinc-700 hover:bg-zinc-50"
+            }`}
+            data-testid="tab-tables">
+            <Buildings size={14} weight="bold" /> With Tables ({tableSections.length})
+          </button>
+          <button onClick={() => setTab("open")}
+            className={`flex-1 px-4 py-3 text-xs uppercase tracking-wider font-bold flex items-center justify-center gap-2 ${
+              tab === "open" ? "bg-zinc-950 text-white" : "bg-white text-zinc-700 hover:bg-zinc-50"
+            }`}
+            data-testid="tab-open">
+            <FilmStrip size={14} weight="bold" /> No Tables / Open ({openSections.length})
+          </button>
         </div>
 
         {error && <div className="border border-red-500 bg-red-50 text-red-700 px-4 py-3 text-sm mb-6">{error}</div>}
 
-        {tables.length === 0 ? (
-          <div className="border border-dashed border-zinc-300 p-16 text-center" data-testid="seats-empty">
-            <Armchair size={48} className="mx-auto text-zinc-400" weight="thin" />
-            <h3 className="font-heading text-xl font-semibold mt-4">No tables yet</h3>
-            <p className="text-zinc-600 text-sm mt-1">
-              {isAdmin
-                ? "Create tables to start assigning guests to seats."
-                : "Ask an admin to add tables for this event."}
-            </p>
-          </div>
-        ) : view === "grid" ? (
-          <GridView tables={tables} guestsByAssignment={guestsByAssignment} onSeatClick={setAssignFor} onUnassign={unassign} onDeleteTable={removeTable} canDeleteTable={isAdmin} />
-        ) : view === "tables" ? (
-          <TablesView tables={tables} guestsByAssignment={guestsByAssignment} onSeatClick={setAssignFor} onUnassign={unassign} onDeleteTable={removeTable} canDeleteTable={isAdmin} />
+        {tab === "tables" ? (
+          tableSections.length === 0 ? (
+            <EmptyState
+              icon={<Buildings size={48} className="mx-auto text-zinc-400" weight="thin" />}
+              title="No table seating yet"
+              desc={isAdmin ? "Add tables to assign guests to specific seats." : "Ask an admin to add tables."}
+            />
+          ) : (
+            <>
+              <div className="flex gap-3 mb-4 items-center">
+                <ViewToggle view={view} setView={setView} />
+              </div>
+              {view === "grid" ? (
+                <GridView tables={tableSections} guestsByAssignment={guestsByAssignment}
+                  onSeatClick={setAssignFor} onUnassign={unassign}
+                  onDeleteTable={removeTable} canDeleteTable={isAdmin} />
+              ) : view === "round" ? (
+                <RoundView tables={tableSections} guestsByAssignment={guestsByAssignment}
+                  onSeatClick={setAssignFor} onUnassign={unassign}
+                  onDeleteTable={removeTable} canDeleteTable={isAdmin} />
+              ) : (
+                <ListView tables={tableSections} guests={guests} onUnassign={unassign} />
+              )}
+            </>
+          )
         ) : (
-          <ListView tables={tables} guests={guests} onUnassign={unassign} />
+          openSections.length === 0 ? (
+            <EmptyState
+              icon={<FilmStrip size={48} className="mx-auto text-zinc-400" weight="thin" />}
+              title="No open seating sections yet"
+              desc={isAdmin ? "Add a theater row or open zone (e.g., General Admission)." : "Ask an admin to set up open seating."}
+            />
+          ) : (
+            <OpenSectionsView
+              sections={openSections}
+              guestsByAssignment={guestsByAssignment}
+              guestsByTable={guestsByTable}
+              onSeatClick={setAssignFor}
+              onUnassign={unassign}
+              onDeleteTable={removeTable}
+              canDelete={isAdmin}
+              onTagGuestToZone={(tableId) => setAssignFor({ tableId, tableName: tables.find((t) => t.id === tableId)?.name, seatLabel: null, openZone: true })}
+            />
+          )
         )}
       </div>
 
+      {/* Add section modal */}
       {addOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setAddOpen(false)}>
-          <form onClick={(e) => e.stopPropagation()} onSubmit={createTable}
-            className="bg-white max-w-sm w-full border border-zinc-900 p-6 space-y-4" data-testid="add-table-modal">
+          <form onClick={(e) => e.stopPropagation()} onSubmit={createSection}
+            className="bg-white max-w-md w-full border border-zinc-900 p-6 space-y-4" data-testid="add-section-modal">
             <div className="flex items-center justify-between">
-              <h3 className="font-heading text-xl font-bold">Add Table</h3>
+              <h3 className="font-heading text-xl font-bold">Add Section</h3>
               <button type="button" onClick={() => setAddOpen(false)}><X size={18} weight="bold" /></button>
             </div>
             <div>
-              <label className="label-flat">Table Name</label>
-              <input className="input-flat" required value={tableName}
-                onChange={(e) => setTableName(e.target.value)}
-                placeholder="VIP 1" data-testid="table-name-input" />
+              <label className="label-flat">Section Type</label>
+              <div className="grid grid-cols-3 border border-zinc-300" data-testid="section-type-toggle">
+                {[
+                  { v: TYPE_TABLE, l: "Table", Icon: Buildings, desc: "Round/Square table with N seats" },
+                  { v: TYPE_ROW, l: "Theater", Icon: FilmStrip, desc: "Rows × seats (A1, A2..)" },
+                  { v: TYPE_OPEN, l: "Open Zone", Icon: Tag, desc: "Free standing, no seat #" },
+                ].map(({ v, l, Icon }) => (
+                  <button key={v} type="button" onClick={() => setAddForm({ ...addForm, type: v })}
+                    className={`px-3 py-3 text-xs uppercase tracking-wider font-bold flex flex-col items-center gap-1.5 transition-colors border-r border-zinc-300 last:border-r-0 ${
+                      addForm.type === v ? "bg-zinc-950 text-white" : "bg-white text-zinc-700 hover:bg-zinc-50"
+                    }`}
+                    data-testid={`section-type-${v}`}>
+                    <Icon size={18} weight="bold" /> {l}
+                  </button>
+                ))}
+              </div>
+              <div className="text-xs text-zinc-500 mt-1">
+                {addForm.type === TYPE_TABLE && "Numbered seats S1..Sn around the table."}
+                {addForm.type === TYPE_ROW && "Multiple rows. Seats labeled A1..An, B1..Bn, etc."}
+                {addForm.type === TYPE_OPEN && "Just a zone label. Tag guests here, no seat numbers."}
+              </div>
             </div>
             <div>
-              <label className="label-flat">Capacity</label>
-              <input className="input-flat" type="number" min={1} max={50} value={tableCap}
-                onChange={(e) => setTableCap(e.target.value)}
-                data-testid="table-capacity-input" />
+              <label className="label-flat">Section Name</label>
+              <input className="input-flat" required value={addForm.name}
+                onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
+                placeholder={addForm.type === TYPE_TABLE ? "VIP 1" : addForm.type === TYPE_ROW ? "Theater Block" : "General Admission"}
+                data-testid="section-name-input" />
             </div>
-            <button type="submit" className="btn-primary w-full" data-testid="submit-add-table">Create</button>
+            {addForm.type !== TYPE_OPEN && (
+              <div className="grid grid-cols-2 gap-3">
+                {addForm.type === TYPE_ROW && (
+                  <div>
+                    <label className="label-flat">Rows</label>
+                    <input className="input-flat" type="number" min={1} max={26} value={addForm.rows}
+                      onChange={(e) => setAddForm({ ...addForm, rows: e.target.value })}
+                      data-testid="section-rows-input" />
+                    <div className="text-xs text-zinc-500 mt-1">Labels A, B, C…</div>
+                  </div>
+                )}
+                <div className={addForm.type === TYPE_ROW ? "" : "col-span-2"}>
+                  <label className="label-flat">
+                    {addForm.type === TYPE_ROW ? "Seats per Row" : "Capacity"}
+                  </label>
+                  <input className="input-flat" type="number" min={1} max={100} value={addForm.capacity}
+                    onChange={(e) => setAddForm({ ...addForm, capacity: e.target.value })}
+                    data-testid="section-capacity-input" />
+                </div>
+              </div>
+            )}
+            {addForm.type === TYPE_OPEN && (
+              <div>
+                <label className="label-flat">Max Capacity</label>
+                <input className="input-flat" type="number" min={1} max={5000} value={addForm.capacity}
+                  onChange={(e) => setAddForm({ ...addForm, capacity: e.target.value })}
+                  data-testid="section-zone-capacity-input" />
+                <div className="text-xs text-zinc-500 mt-1">Soft limit for tagging guests.</div>
+              </div>
+            )}
+            <button type="submit" className="btn-primary w-full" data-testid="submit-add-section">Create</button>
           </form>
         </div>
       )}
 
+      {/* Assign guest modal */}
       {assignFor && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setAssignFor(null)}>
           <div onClick={(e) => e.stopPropagation()} className="bg-white max-w-md w-full border border-zinc-900 p-6 space-y-4 max-h-[80vh] flex flex-col" data-testid="assign-modal">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-xs uppercase tracking-widest text-zinc-500">Assign to seat</div>
-                <h3 className="font-heading text-lg font-bold">{assignFor.tableName} · Seat {assignFor.seatLabel}</h3>
+                <div className="text-xs uppercase tracking-widest text-zinc-500">
+                  {assignFor.openZone ? "Tag guest to zone" : "Assign to seat"}
+                </div>
+                <h3 className="font-heading text-lg font-bold">
+                  {assignFor.tableName}{!assignFor.openZone && ` · Seat ${assignFor.seatLabel}`}
+                </h3>
               </div>
               <button onClick={() => setAssignFor(null)}><X size={18} weight="bold" /></button>
             </div>
             <div className="overflow-y-auto border border-zinc-200">
               {unassignedGuests.length === 0 ? (
-                <div className="p-4 text-sm text-zinc-500">All guests are assigned. Unassign someone first.</div>
+                <div className="p-4 text-sm text-zinc-500">All guests are assigned.</div>
               ) : (
-                unassignedGuests.map((g) => (
-                  <button key={g.id} onClick={() => assignGuest(g.id)}
-                    className="w-full text-left p-3 border-b border-zinc-100 hover:bg-zinc-50 flex items-center justify-between"
-                    data-testid={`assign-guest-${g.id}`}>
-                    <div>
-                      <div className="font-medium">{g.name}</div>
-                      <div className="text-xs text-zinc-500">{g.contact || "—"}</div>
-                    </div>
-                    <span className="text-xs uppercase tracking-widest text-zinc-500">Assign →</span>
-                  </button>
-                ))
+                unassignedGuests.map((g) => {
+                  const isDuo = g.partner_name !== null && g.partner_name !== undefined;
+                  let nextSeat = assignFor.seatLabel;
+                  let pairWarn = null;
+                  if (isDuo && !assignFor.openZone && assignFor.seatLabel) {
+                    // Try to auto-allocate adjacent seat
+                    const t = tables.find((tb) => tb.id === assignFor.tableId);
+                    const candidate = adjacentSeat(t, assignFor.seatLabel, guestsByAssignment);
+                    if (candidate) {
+                      nextSeat = `${assignFor.seatLabel}+${candidate}`;
+                    } else {
+                      pairWarn = "No adjacent free seat — will assign 1 seat only";
+                      nextSeat = assignFor.seatLabel;
+                    }
+                  }
+                  return (
+                    <button key={g.id} onClick={() => {
+                      if (assignFor.openZone) {
+                        assignGuestToOpenZone(g.id, assignFor.tableId);
+                      } else {
+                        assignGuest(g.id, nextSeat);
+                      }
+                    }}
+                      className="w-full text-left p-3 border-b border-zinc-100 hover:bg-zinc-50 flex items-center justify-between"
+                      data-testid={`assign-guest-${g.id}`}>
+                      <div>
+                        <div className="font-medium flex items-center gap-2">
+                          {g.name}
+                          {isDuo && (
+                            <span className="text-[10px] uppercase tracking-widest border border-purple-400 text-purple-700 bg-purple-50 px-1.5 py-0.5">
+                              +1 {g.partner_name ? `· ${g.partner_name}` : "Partner"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-zinc-500">{g.contact || "—"}</div>
+                        {pairWarn && <div className="text-xs text-yellow-700 mt-1">⚠ {pairWarn}</div>}
+                        {!pairWarn && isDuo && !assignFor.openZone && nextSeat !== assignFor.seatLabel && (
+                          <div className="text-xs text-emerald-700 mt-1">→ {nextSeat}</div>
+                        )}
+                      </div>
+                      <span className="text-xs uppercase tracking-widest text-zinc-500">{assignFor.openZone ? "Tag →" : "Assign →"}</span>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
@@ -185,10 +359,55 @@ export default function SeatsDashboard() {
   );
 }
 
+// --- Helper: find an adjacent free seat for duo allocation ---
+function adjacentSeat(table, seatLabel, guestsByAssignment) {
+  if (!table) return null;
+  const type = table.type || TYPE_TABLE;
+  if (type === TYPE_OPEN) return null;
+  if (type === TYPE_TABLE) {
+    const m = seatLabel.match(/^S(\d+)$/);
+    if (!m) return null;
+    const n = parseInt(m[1], 10);
+    const cap = table.capacity;
+    const candidates = [];
+    if (n + 1 <= cap) candidates.push(`S${n + 1}`);
+    if (n - 1 >= 1) candidates.push(`S${n - 1}`);
+    for (const c of candidates) {
+      if (!guestsByAssignment.get(`${table.id}::${c}`)) return c;
+    }
+    return null;
+  }
+  if (type === TYPE_ROW) {
+    const m = seatLabel.match(/^([A-Z])(\d+)$/);
+    if (!m) return null;
+    const row = m[1];
+    const n = parseInt(m[2], 10);
+    const cap = table.capacity;
+    const candidates = [];
+    if (n + 1 <= cap) candidates.push(`${row}${n + 1}`);
+    if (n - 1 >= 1) candidates.push(`${row}${n - 1}`);
+    for (const c of candidates) {
+      if (!guestsByAssignment.get(`${table.id}::${c}`)) return c;
+    }
+    return null;
+  }
+  return null;
+}
+
+function EmptyState({ icon, title, desc }) {
+  return (
+    <div className="border border-dashed border-zinc-300 p-16 text-center" data-testid="seats-empty">
+      {icon}
+      <h3 className="font-heading text-xl font-semibold mt-4">{title}</h3>
+      <p className="text-zinc-600 text-sm mt-1">{desc}</p>
+    </div>
+  );
+}
+
 function ViewToggle({ view, setView }) {
   const items = [
     { key: "grid", label: "Grid", Icon: GridFour },
-    { key: "tables", label: "Tables", Icon: Table },
+    { key: "round", label: "Round", Icon: TableIcon },
     { key: "list", label: "List", Icon: List },
   ];
   return (
@@ -212,32 +431,24 @@ function seatStateClass(g) {
   return "seat-reserved";
 }
 
-function SeatGrid({ table, guestsByAssignment, onSeatClick, onUnassign }) {
-  const seats = Array.from({ length: table.capacity }, (_, i) => i + 1);
+function SeatTile({ table, label, guestsByAssignment, onSeatClick, onUnassign, testidPrefix = "seat" }) {
+  const g = guestsByAssignment.get(`${table.id}::${label}`);
   return (
-    <div className="flex flex-wrap gap-2">
-      {seats.map((n) => {
-        const label = `S${n}`;
-        const g = guestsByAssignment.get(`${table.id}::${label}`);
-        return (
-          <div key={n} className="relative group">
-            <button
-              onClick={() => g
-                ? onUnassign(g)
-                : onSeatClick({ tableId: table.id, tableName: table.name, seatLabel: label })}
-              className={`seat-base ${seatStateClass(g)}`}
-              title={g ? `${g.name} (click to unassign)` : `Seat ${label}`}
-              data-testid={`seat-${table.id}-${label}`}>
-              {n}
-            </button>
-            {g && (
-              <div className="absolute z-10 left-1/2 -translate-x-1/2 bottom-full mb-1 hidden group-hover:block bg-zinc-950 text-white text-xs px-2 py-1 whitespace-nowrap">
-                {g.name}
-              </div>
-            )}
-          </div>
-        );
-      })}
+    <div className="relative group">
+      <button
+        onClick={() => g
+          ? onUnassign(g)
+          : onSeatClick({ tableId: table.id, tableName: table.name, seatLabel: label })}
+        className={`seat-base ${seatStateClass(g)}`}
+        title={g ? `${g.name} (click to unassign)` : `Seat ${label}`}
+        data-testid={`${testidPrefix}-${table.id}-${label}`}>
+        {label.length > 3 ? label.slice(0, 3) : label}
+      </button>
+      {g && (
+        <div className="absolute z-10 left-1/2 -translate-x-1/2 bottom-full mb-1 hidden group-hover:block bg-zinc-950 text-white text-xs px-2 py-1 whitespace-nowrap">
+          {g.name}
+        </div>
+      )}
     </div>
   );
 }
@@ -247,28 +458,37 @@ function GridView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDelet
     <div className="space-y-6">
       <Legend />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {tables.map((t) => (
-          <div key={t.id} className="card-flat p-6" data-testid={`table-card-${t.id}`}>
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="font-heading text-lg font-bold">{t.name}</h3>
-                <div className="text-xs uppercase tracking-widest text-zinc-500">Capacity {t.capacity}</div>
+        {tables.map((t) => {
+          const seats = Array.from({ length: t.capacity }, (_, i) => `S${i + 1}`);
+          return (
+            <div key={t.id} className="card-flat p-6" data-testid={`table-card-${t.id}`}>
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="font-heading text-lg font-bold">{t.name}</h3>
+                  <div className="text-xs uppercase tracking-widest text-zinc-500">Capacity {t.capacity}</div>
+                </div>
+                <button onClick={() => onDeleteTable(t)} className="text-zinc-400 hover:text-red-600"
+                  data-testid={`delete-table-${t.id}`}
+                  style={{ display: canDeleteTable ? undefined : "none" }}>
+                  <Trash size={16} weight="bold" />
+                </button>
               </div>
-              <button onClick={() => onDeleteTable(t)} className="text-zinc-400 hover:text-red-600"
-                data-testid={`delete-table-${t.id}`}
-                style={{ display: canDeleteTable ? undefined : "none" }}>
-                <Trash size={16} weight="bold" />
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {seats.map((label) => (
+                  <SeatTile key={label} table={t} label={label}
+                    guestsByAssignment={guestsByAssignment}
+                    onSeatClick={onSeatClick} onUnassign={onUnassign} />
+                ))}
+              </div>
             </div>
-            <SeatGrid table={t} guestsByAssignment={guestsByAssignment} onSeatClick={onSeatClick} onUnassign={onUnassign} />
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
 }
 
-function TablesView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDeleteTable, canDeleteTable }) {
+function RoundView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDeleteTable, canDeleteTable }) {
   return (
     <div className="space-y-6">
       <Legend />
@@ -323,9 +543,8 @@ function TablesView({ tables, guestsByAssignment, onSeatClick, onUnassign, onDel
 
 function ListView({ tables, guests, onUnassign }) {
   const tableMap = Object.fromEntries(tables.map((t) => [t.id, t]));
-  const assigned = guests.filter((g) => g.table_id).sort((a, b) =>
-    (tableMap[a.table_id]?.name || "").localeCompare(tableMap[b.table_id]?.name || "")
-  );
+  const assigned = guests.filter((g) => g.table_id && tableMap[g.table_id])
+    .sort((a, b) => (tableMap[a.table_id]?.name || "").localeCompare(tableMap[b.table_id]?.name || ""));
   const unassigned = guests.filter((g) => !g.table_id);
 
   return (
@@ -351,9 +570,16 @@ function ListView({ tables, guests, onUnassign }) {
             <tbody>
               {assigned.map((g) => (
                 <tr key={g.id} className="border-b border-zinc-100 hover:bg-zinc-50" data-testid={`list-row-${g.id}`}>
-                  <td className="px-4 py-2 font-medium">{g.name}</td>
+                  <td className="px-4 py-2 font-medium">
+                    {g.name}
+                    {g.partner_name !== null && g.partner_name !== undefined && (
+                      <span className="ml-2 text-[10px] uppercase tracking-widest border border-purple-400 text-purple-700 bg-purple-50 px-1.5 py-0.5">
+                        +1
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-2">{tableMap[g.table_id]?.name || "—"}</td>
-                  <td className="px-4 py-2">{g.seat_label}</td>
+                  <td className="px-4 py-2">{g.seat_label || "—"}</td>
                   <td className="px-4 py-2"><StatusBadge status={g.status} /></td>
                   <td className="px-4 py-2 text-right">
                     <button onClick={() => onUnassign(g)}
@@ -387,6 +613,124 @@ function ListView({ tables, guests, onUnassign }) {
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+function OpenSectionsView({ sections, guestsByAssignment, guestsByTable, onSeatClick, onUnassign, onDeleteTable, canDelete, onTagGuestToZone }) {
+  return (
+    <div className="space-y-6">
+      <Legend />
+      <div className="space-y-6">
+        {sections.map((s) => (
+          <div key={s.id} className="card-flat p-6" data-testid={`section-card-${s.id}`}>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="font-heading text-lg font-bold flex items-center gap-2">
+                  {s.type === TYPE_ROW ? <FilmStrip size={18} weight="bold" /> : <Tag size={18} weight="bold" />}
+                  {s.name}
+                </h3>
+                <div className="text-xs uppercase tracking-widest text-zinc-500">
+                  {s.type === TYPE_ROW ? `Theater · ${s.rows} rows × ${s.capacity} seats` : `Open Zone · ${(guestsByTable.get(s.id) || []).length}/${s.capacity}`}
+                </div>
+              </div>
+              <button onClick={() => onDeleteTable(s)} className="text-zinc-400 hover:text-red-600"
+                style={{ display: canDelete ? undefined : "none" }}
+                data-testid={`delete-section-${s.id}`}>
+                <Trash size={16} weight="bold" />
+              </button>
+            </div>
+
+            {s.type === TYPE_ROW ? (
+              <TheaterGrid section={s} guestsByAssignment={guestsByAssignment}
+                onSeatClick={onSeatClick} onUnassign={onUnassign} />
+            ) : (
+              <OpenZoneList section={s} guests={guestsByTable.get(s.id) || []}
+                onUnassign={onUnassign}
+                onTagGuest={() => onTagGuestToZone(s.id)} />
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TheaterGrid({ section, guestsByAssignment, onSeatClick, onUnassign }) {
+  const rows = Math.max(1, section.rows || 1);
+  const seatsPerRow = Math.max(1, section.capacity);
+  const rowLabels = Array.from({ length: rows }, (_, i) => String.fromCharCode(65 + i));
+
+  return (
+    <div className="space-y-2 overflow-x-auto pb-2">
+      {/* Stage indicator */}
+      <div className="text-center text-[10px] uppercase tracking-[0.4em] text-zinc-500 border-b-2 border-zinc-900 py-2 mb-4">
+        — Stage / Front —
+      </div>
+      {rowLabels.map((rl) => (
+        <div key={rl} className="flex items-center gap-2">
+          <span className="font-heading font-bold text-zinc-700 w-6 text-center">{rl}</span>
+          <div className="flex gap-1.5">
+            {Array.from({ length: seatsPerRow }, (_, i) => i + 1).map((n) => {
+              const label = `${rl}${n}`;
+              return (
+                <SeatTile key={label} table={section} label={label}
+                  guestsByAssignment={guestsByAssignment}
+                  onSeatClick={onSeatClick} onUnassign={onUnassign}
+                  testidPrefix="theater-seat" />
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function OpenZoneList({ section, guests, onUnassign, onTagGuest }) {
+  const checkedIn = guests.filter((g) => g.status === "checked_in").length;
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 gap-0 border border-zinc-200">
+        <div className="p-3 border-r border-zinc-200">
+          <div className="text-xs uppercase tracking-widest text-zinc-500">Tagged</div>
+          <div className="font-heading text-2xl font-bold">{guests.length}<span className="text-zinc-400 text-base"> / {section.capacity}</span></div>
+        </div>
+        <div className="p-3 border-r border-zinc-200">
+          <div className="text-xs uppercase tracking-widest text-zinc-500">Checked-in</div>
+          <div className="font-heading text-2xl font-bold text-emerald-700">{checkedIn}</div>
+        </div>
+        <div className="p-3 flex items-center justify-end">
+          <button onClick={onTagGuest} className="btn-primary !py-1.5 !px-3 text-xs flex items-center gap-1"
+            data-testid={`tag-guest-${section.id}`}>
+            <Plus size={12} weight="bold" /> Tag Guest
+          </button>
+        </div>
+      </div>
+      {guests.length === 0 ? (
+        <div className="border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500">
+          No guests tagged to this zone yet.
+        </div>
+      ) : (
+        <div className="border border-zinc-200 divide-y divide-zinc-100">
+          {guests.map((g) => (
+            <div key={g.id} className="flex items-center justify-between px-4 py-2 hover:bg-zinc-50"
+              data-testid={`zone-guest-${g.id}`}>
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-sm">{g.name}</span>
+                {g.partner_name !== null && g.partner_name !== undefined && (
+                  <span className="text-[10px] uppercase tracking-widest border border-purple-400 text-purple-700 bg-purple-50 px-1.5 py-0.5">+1</span>
+                )}
+                <StatusBadge status={g.status} />
+              </div>
+              <button onClick={() => onUnassign(g)}
+                className="text-xs uppercase tracking-wider font-bold text-zinc-600 hover:text-red-600">
+                Untag
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

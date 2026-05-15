@@ -128,15 +128,35 @@ export default function GuestDatabase() {
                   {exportMenuOpen && (
                     <>
                       <div className="fixed inset-0 z-10" onClick={() => setExportMenuOpen(false)} />
-                      <div className="absolute right-0 top-full mt-1 bg-white border border-zinc-900 w-56 z-20 shadow-[4px_4px_0_0_#18181b]" data-testid="export-menu">
+                      <div className="absolute right-0 top-full mt-1 bg-white border border-zinc-900 w-72 z-20 shadow-[4px_4px_0_0_#18181b]" data-testid="export-menu">
                         <a href={`${API}/events/${id}/guests/export-qr-pdf`} target="_blank" rel="noopener"
                           onClick={() => setExportMenuOpen(false)}
                           className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 border-b border-zinc-100 text-sm"
                           data-testid="export-pdf-link">
                           <FilePdf size={18} weight="bold" />
                           <div>
-                            <div className="font-medium">PDF (all on pages)</div>
-                            <div className="text-xs text-zinc-500">Print-ready A4</div>
+                            <div className="font-medium">PDF · Grid (8 per page)</div>
+                            <div className="text-xs text-zinc-500">A4, compact list</div>
+                          </div>
+                        </a>
+                        <a href={`${API}/events/${id}/guests/export-qr-cards-pdf`} target="_blank" rel="noopener"
+                          onClick={() => setExportMenuOpen(false)}
+                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 border-b border-zinc-100 text-sm"
+                          data-testid="export-pdf-cards-link">
+                          <FilePdf size={18} weight="bold" />
+                          <div>
+                            <div className="font-medium">PDF · Cards (1 per page)</div>
+                            <div className="text-xs text-zinc-500">A4, branded badge per guest</div>
+                          </div>
+                        </a>
+                        <a href={`${API}/events/${id}/guests/export-qr-whatsapp-zip`} target="_blank" rel="noopener"
+                          onClick={() => setExportMenuOpen(false)}
+                          className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 border-b border-zinc-100 text-sm"
+                          data-testid="export-whatsapp-link">
+                          <FileZip size={18} weight="bold" />
+                          <div>
+                            <div className="font-medium">ZIP · WhatsApp Cards</div>
+                            <div className="text-xs text-zinc-500">1080×1080 PNG per guest</div>
                           </div>
                         </a>
                         <a href={`${API}/events/${id}/guests/export-qr-zip`} target="_blank" rel="noopener"
@@ -145,8 +165,8 @@ export default function GuestDatabase() {
                           data-testid="export-zip-link">
                           <FileZip size={18} weight="bold" />
                           <div>
-                            <div className="font-medium">ZIP of PNGs</div>
-                            <div className="text-xs text-zinc-500">One QR per guest</div>
+                            <div className="font-medium">ZIP · Plain QR PNGs</div>
+                            <div className="text-xs text-zinc-500">Raw QR per guest</div>
                           </div>
                         </a>
                       </div>
@@ -426,9 +446,62 @@ function ImportGuestsModal({ eventId, onClose, onDone }) {
               </div>
             )}
             {result.imported > 0 && (
-              <div className="border border-emerald-500 bg-emerald-50 text-emerald-800 px-3 py-2 text-sm flex items-center gap-2">
-                <CheckCircle size={16} weight="fill" /> {result.imported} guest(s) imported with auto-generated QR tokens.
-              </div>
+              <>
+                <div className="border border-emerald-500 bg-emerald-50 text-emerald-800 px-3 py-2 text-sm flex items-center gap-2">
+                  <CheckCircle size={16} weight="fill" /> {result.imported} guest(s) imported with auto-generated QR tokens.
+                </div>
+                <div className="border border-zinc-900 bg-white">
+                  <div className="bg-zinc-950 text-white px-3 py-2 text-xs uppercase tracking-widest font-bold flex items-center gap-2">
+                    <DownloadSimple size={14} weight="bold" /> Download QR for {result.imported} new guest{result.imported > 1 ? "s" : ""}
+                  </div>
+                  <div className="divide-y divide-zinc-100">
+                    <a href={`${API}/events/${eventId}/guests/export-qr-cards-pdf?ids=${(result.imported_ids || []).join(",")}`}
+                      target="_blank" rel="noopener"
+                      className="flex items-center gap-3 px-3 py-3 hover:bg-zinc-50 text-sm"
+                      data-testid="post-import-cards-pdf">
+                      <FilePdf size={18} weight="bold" />
+                      <div className="flex-1">
+                        <div className="font-medium">PDF · Cards (1 per page)</div>
+                        <div className="text-xs text-zinc-500">A4 branded badge per guest</div>
+                      </div>
+                      <DownloadSimple size={14} weight="bold" />
+                    </a>
+                    <a href={`${API}/events/${eventId}/guests/export-qr-whatsapp-zip?ids=${(result.imported_ids || []).join(",")}`}
+                      target="_blank" rel="noopener"
+                      className="flex items-center gap-3 px-3 py-3 hover:bg-zinc-50 text-sm"
+                      data-testid="post-import-whatsapp">
+                      <FileZip size={18} weight="bold" />
+                      <div className="flex-1">
+                        <div className="font-medium">ZIP · WhatsApp Cards</div>
+                        <div className="text-xs text-zinc-500">1080×1080 PNG · ready to share</div>
+                      </div>
+                      <DownloadSimple size={14} weight="bold" />
+                    </a>
+                    <a href={`${API}/events/${eventId}/guests/export-qr-pdf?ids=${(result.imported_ids || []).join(",")}`}
+                      target="_blank" rel="noopener"
+                      className="flex items-center gap-3 px-3 py-3 hover:bg-zinc-50 text-sm"
+                      data-testid="post-import-pdf-grid">
+                      <FilePdf size={18} weight="bold" />
+                      <div className="flex-1">
+                        <div className="font-medium">PDF · Grid (8 per page)</div>
+                        <div className="text-xs text-zinc-500">A4 compact list</div>
+                      </div>
+                      <DownloadSimple size={14} weight="bold" />
+                    </a>
+                    <a href={`${API}/events/${eventId}/guests/export-qr-zip?ids=${(result.imported_ids || []).join(",")}`}
+                      target="_blank" rel="noopener"
+                      className="flex items-center gap-3 px-3 py-3 hover:bg-zinc-50 text-sm"
+                      data-testid="post-import-zip-plain">
+                      <FileZip size={18} weight="bold" />
+                      <div className="flex-1">
+                        <div className="font-medium">ZIP · Plain QR PNGs</div>
+                        <div className="text-xs text-zinc-500">Raw QR per guest</div>
+                      </div>
+                      <DownloadSimple size={14} weight="bold" />
+                    </a>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         )}

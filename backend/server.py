@@ -21,6 +21,7 @@ from openpyxl import load_workbook
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
+from PIL import Image, ImageDraw, ImageFont
 
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response, status, UploadFile, File
 from fastapi.responses import StreamingResponse
@@ -573,12 +574,40 @@ async def import_guests(
     if docs_to_insert:
         await db.guests.insert_many(docs_to_insert)
 
+    imported_ids = [d["id"] for d in docs_to_insert]
     return {"imported": imported, "skipped": skipped, "errors": errors,
-            "total_rows": len(rows)}
+            "total_rows": len(rows), "imported_ids": imported_ids}
 
 
 def _safe_filename(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", s).strip("_") or "guest"
+
+
+def _guest_filename_base(g: dict, table_name: Optional[str] = None) -> str:
+    parts = [_safe_filename(g["name"])]
+    if table_name:
+        parts.append(_safe_filename(table_name))
+    if g.get("seat_label"):
+        parts.append(_safe_filename(g["seat_label"]))
+    return "_".join(parts)
+
+
+async def _fetch_guests_for_export(event_id: str, ids: Optional[str]):
+    query = {"event_id": event_id}
+    if ids:
+        id_list = [x.strip() for x in ids.split(",") if x.strip()]
+        if id_list:
+            query["id"] = {"$in": id_list}
+    guests = await db.guests.find(query, {"_id": 0}).to_list(10000)
+    if not guests:
+        raise HTTPException(status_code=400, detail="No guests to export")
+    # Fetch table names so filenames can reference them
+    table_ids = {g.get("table_id") for g in guests if g.get("table_id")}
+    table_name_by_id = {}
+    if table_ids:
+        tdocs = await db.tables.find({"id": {"$in": list(table_ids)}}, {"_id": 0}).to_list(1000)
+        table_name_by_id = {t["id"]: t["name"] for t in tdocs}
+    return guests, table_name_by_id
 
 
 def _qr_png_bytes(token: str, size: int = 10) -> bytes:
@@ -592,17 +621,16 @@ def _qr_png_bytes(token: str, size: int = 10) -> bytes:
 
 
 @api_router.get("/events/{event_id}/guests/export-qr-zip")
-async def export_qr_zip(event_id: str, user: dict = Depends(require_admin)):
+async def export_qr_zip(event_id: str, ids: Optional[str] = None,
+                         user: dict = Depends(require_admin)):
     ev = await _assert_event_exists(event_id)
-    guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).to_list(10000)
-    if not guests:
-        raise HTTPException(status_code=400, detail="No guests to export")
+    guests, table_name_by_id = await _fetch_guests_for_export(event_id, ids)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         used_names = {}
         for g in guests:
-            base = _safe_filename(g["name"])
+            base = _guest_filename_base(g, table_name_by_id.get(g.get("table_id")))
             n = used_names.get(base, 0) + 1
             used_names[base] = n
             fname = f"{base}.png" if n == 1 else f"{base}_{n}.png"
@@ -616,11 +644,10 @@ async def export_qr_zip(event_id: str, user: dict = Depends(require_admin)):
 
 
 @api_router.get("/events/{event_id}/guests/export-qr-pdf")
-async def export_qr_pdf(event_id: str, user: dict = Depends(require_admin)):
+async def export_qr_pdf(event_id: str, ids: Optional[str] = None,
+                         user: dict = Depends(require_admin)):
     ev = await _assert_event_exists(event_id)
-    guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).to_list(10000)
-    if not guests:
-        raise HTTPException(status_code=400, detail="No guests to export")
+    guests, table_name_by_id = await _fetch_guests_for_export(event_id, ids)
 
     buf = io.BytesIO()
     page_w, page_h = A4
@@ -644,12 +671,10 @@ async def export_qr_pdf(event_id: str, user: dict = Depends(require_admin)):
         row = idx_on_page // cols
         x = col * cell_w
         y = page_h - 60 - (row + 1) * cell_h
-        # QR
         qr_img = ImageReader(io.BytesIO(_qr_png_bytes(g["qr_token"], size=8)))
         qr_size = min(cell_w, cell_h) * 0.55
         c.drawImage(qr_img, x + 20, y + (cell_h - qr_size) / 2,
                     width=qr_size, height=qr_size, preserveAspectRatio=True, mask="auto")
-        # Text
         tx = x + 30 + qr_size
         ty = y + cell_h - 20
         c.setFont("Helvetica-Bold", 12)
@@ -658,6 +683,10 @@ async def export_qr_pdf(event_id: str, user: dict = Depends(require_admin)):
         if g.get("contact"):
             ty -= 14
             c.drawString(tx, ty, str(g["contact"])[:35])
+        t_name = table_name_by_id.get(g.get("table_id"))
+        if t_name:
+            ty -= 14
+            c.drawString(tx, ty, f"Table: {t_name}")
         if g.get("seat_label"):
             ty -= 14
             c.drawString(tx, ty, f"Seat: {g['seat_label']}")
@@ -677,6 +706,174 @@ async def export_qr_pdf(event_id: str, user: dict = Depends(require_admin)):
     return StreamingResponse(
         buf, media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{ev_name}_qr_passes.pdf"'},
+    )
+
+
+@api_router.get("/events/{event_id}/guests/export-qr-cards-pdf")
+async def export_qr_cards_pdf(event_id: str, ids: Optional[str] = None,
+                               user: dict = Depends(require_admin)):
+    """Premium card layout: 1 guest per A4 page, big QR + name + event branding."""
+    ev = await _assert_event_exists(event_id)
+    guests, table_name_by_id = await _fetch_guests_for_export(event_id, ids)
+
+    buf = io.BytesIO()
+    page_w, page_h = A4
+    c = canvas.Canvas(buf, pagesize=A4)
+
+    for g in guests:
+        # Outer card border
+        margin = 40
+        c.setStrokeColorRGB(0.05, 0.05, 0.07)
+        c.setLineWidth(2)
+        c.rect(margin, margin, page_w - 2 * margin, page_h - 2 * margin, stroke=1, fill=0)
+
+        # Top bar with event name (filled black band)
+        bar_h = 60
+        c.setFillColorRGB(0.05, 0.05, 0.07)
+        c.rect(margin, page_h - margin - bar_h, page_w - 2 * margin, bar_h, stroke=0, fill=1)
+        c.setFillColorRGB(1, 1, 1)
+        c.setFont("Helvetica-Bold", 22)
+        c.drawCentredString(page_w / 2, page_h - margin - 38, ev["name"][:50])
+        c.setFont("Helvetica", 10)
+        if ev.get("date") or ev.get("location"):
+            sub = " · ".join(filter(None, [ev.get("date"), ev.get("location")]))[:60]
+            c.drawCentredString(page_w / 2, page_h - margin - 52, sub)
+
+        # QR code centered
+        qr_size = 340
+        qr_x = (page_w - qr_size) / 2
+        qr_y = (page_h - qr_size) / 2 - 20
+        qr_img = ImageReader(io.BytesIO(_qr_png_bytes(g["qr_token"], size=12)))
+        c.drawImage(qr_img, qr_x, qr_y, width=qr_size, height=qr_size,
+                    preserveAspectRatio=True, mask="auto")
+
+        # Guest name (large)
+        c.setFillColorRGB(0.05, 0.05, 0.07)
+        c.setFont("Helvetica-Bold", 26)
+        c.drawCentredString(page_w / 2, qr_y - 40, (g["name"] or "")[:40])
+
+        # Sub info: table + seat
+        details = []
+        t_name = table_name_by_id.get(g.get("table_id"))
+        if t_name:
+            details.append(f"Table: {t_name}")
+        if g.get("seat_label"):
+            details.append(f"Seat: {g['seat_label']}")
+        if details:
+            c.setFont("Helvetica", 14)
+            c.drawCentredString(page_w / 2, qr_y - 65, " · ".join(details))
+
+        if g.get("contact"):
+            c.setFont("Helvetica", 11)
+            c.setFillColorRGB(0.32, 0.32, 0.36)
+            c.drawCentredString(page_w / 2, qr_y - 88, str(g["contact"])[:60])
+
+        # Bottom strip
+        c.setFillColorRGB(0.05, 0.05, 0.07)
+        c.setFont("Helvetica-Bold", 9)
+        c.drawCentredString(page_w / 2, margin + 18,
+                            "PRESENT THIS QR AT THE DOOR · ONE-TIME CHECK-IN")
+        c.setFont("Helvetica", 7)
+        c.setFillColorRGB(0.6, 0.6, 0.64)
+        c.drawCentredString(page_w / 2, margin + 6, g["qr_token"][:32])
+
+        c.showPage()
+
+    c.save()
+    buf.seek(0)
+    ev_name = _safe_filename(ev["name"])
+    return StreamingResponse(
+        buf, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{ev_name}_qr_cards.pdf"'},
+    )
+
+
+def _wa_card_png(event_name: str, event_sub: str, guest: dict,
+                  table_name: Optional[str]) -> bytes:
+    """1080x1080 PNG card ready to send on WhatsApp."""
+    W, H = 1080, 1080
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+
+    # Try a nicer font, fallback to default
+    def font(size, bold=False):
+        try:
+            path = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+                    if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+            return ImageFont.truetype(path, size)
+        except Exception:
+            return ImageFont.load_default()
+
+    # Top dark band
+    bar_h = 140
+    d.rectangle((0, 0, W, bar_h), fill=(9, 9, 11))
+    title = (event_name or "")[:40]
+    d.text((W // 2, 50), title, font=font(46, bold=True), fill="white", anchor="mm")
+    if event_sub:
+        d.text((W // 2, 100), event_sub[:60], font=font(20), fill=(180, 180, 184), anchor="mm")
+
+    # QR centered
+    qr = qrcode.QRCode(box_size=14, border=2,
+                       error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(guest["qr_token"])
+    qr.make(fit=True)
+    qr_img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+    qr_size = 560
+    qr_img = qr_img.resize((qr_size, qr_size))
+    qr_x = (W - qr_size) // 2
+    qr_y = 200
+    img.paste(qr_img, (qr_x, qr_y))
+
+    # Guest name (large, black)
+    name = (guest["name"] or "")[:30]
+    d.text((W // 2, qr_y + qr_size + 60), name,
+           font=font(60, bold=True), fill=(9, 9, 11), anchor="mm")
+
+    # Sub info
+    details = []
+    if table_name:
+        details.append(f"Table: {table_name}")
+    if guest.get("seat_label"):
+        details.append(f"Seat: {guest['seat_label']}")
+    if details:
+        d.text((W // 2, qr_y + qr_size + 120),
+               " · ".join(details), font=font(28), fill=(60, 60, 68), anchor="mm")
+
+    # Bottom dark band
+    d.rectangle((0, H - 80, W, H), fill=(9, 9, 11))
+    d.text((W // 2, H - 40),
+           "PRESENT THIS QR AT THE DOOR",
+           font=font(20, bold=True), fill="white", anchor="mm")
+
+    out = io.BytesIO()
+    img.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+@api_router.get("/events/{event_id}/guests/export-qr-whatsapp-zip")
+async def export_qr_whatsapp_zip(event_id: str, ids: Optional[str] = None,
+                                  user: dict = Depends(require_admin)):
+    """1080x1080 PNG cards ready to send on WhatsApp, ZIPped."""
+    ev = await _assert_event_exists(event_id)
+    guests, table_name_by_id = await _fetch_guests_for_export(event_id, ids)
+    event_sub = " · ".join(filter(None, [ev.get("date"), ev.get("location")]))
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        used = {}
+        for g in guests:
+            base = _guest_filename_base(g, table_name_by_id.get(g.get("table_id")))
+            n = used.get(base, 0) + 1
+            used[base] = n
+            fname = f"{base}_WA.png" if n == 1 else f"{base}_WA_{n}.png"
+            png = _wa_card_png(ev["name"], event_sub, g,
+                               table_name_by_id.get(g.get("table_id")))
+            zf.writestr(fname, png)
+    buf.seek(0)
+    ev_name = _safe_filename(ev["name"])
+    return StreamingResponse(
+        buf, media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{ev_name}_whatsapp_cards.zip"'},
     )
 
 

@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import QRCode from "react-qr-code";
 import Layout from "../components/Layout";
-import { api, formatApiErrorDetail } from "../lib/api";
-import { ArrowLeft, Plus, Trash, MagnifyingGlass, QrCode, X, DownloadSimple, PencilSimple } from "@phosphor-icons/react";
+import { api, API, formatApiErrorDetail } from "../lib/api";
+import { ArrowLeft, Plus, Trash, MagnifyingGlass, QrCode, X, DownloadSimple, PencilSimple, UploadSimple, FilePdf, FileZip, FileCsv, CheckCircle, WarningCircle } from "@phosphor-icons/react";
 
 export default function GuestDatabase() {
   const { id } = useParams();
@@ -16,6 +16,8 @@ export default function GuestDatabase() {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [qrFor, setQrFor] = useState(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const load = async () => {
     try {
@@ -107,10 +109,51 @@ export default function GuestDatabase() {
             </h1>
             <p className="text-zinc-600 mt-2">Guest registry, RSVP status, and QR pass generation.</p>
           </div>
-          <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "" }); setOpen(true); }}
-            className="btn-primary flex items-center gap-2" data-testid="add-guest-button">
-            <Plus size={16} weight="bold" /> Add Guest
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button onClick={() => setImportOpen(true)}
+              className="btn-secondary flex items-center gap-2" data-testid="import-guests-button">
+              <UploadSimple size={16} weight="bold" /> Import
+            </button>
+            <div className="relative">
+              <button onClick={() => setExportMenuOpen((o) => !o)}
+                className="btn-secondary flex items-center gap-2" data-testid="export-qr-button"
+                disabled={guests.length === 0}
+                title={guests.length === 0 ? "Add guests first" : "Export QR passes"}>
+                <DownloadSimple size={16} weight="bold" /> Export QR
+              </button>
+              {exportMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setExportMenuOpen(false)} />
+                  <div className="absolute right-0 top-full mt-1 bg-white border border-zinc-900 w-56 z-20 shadow-[4px_4px_0_0_#18181b]" data-testid="export-menu">
+                    <a href={`${API}/events/${id}/guests/export-qr-pdf`} target="_blank" rel="noopener"
+                      onClick={() => setExportMenuOpen(false)}
+                      className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 border-b border-zinc-100 text-sm"
+                      data-testid="export-pdf-link">
+                      <FilePdf size={18} weight="bold" />
+                      <div>
+                        <div className="font-medium">PDF (all on pages)</div>
+                        <div className="text-xs text-zinc-500">Print-ready A4</div>
+                      </div>
+                    </a>
+                    <a href={`${API}/events/${id}/guests/export-qr-zip`} target="_blank" rel="noopener"
+                      onClick={() => setExportMenuOpen(false)}
+                      className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 text-sm"
+                      data-testid="export-zip-link">
+                      <FileZip size={18} weight="bold" />
+                      <div>
+                        <div className="font-medium">ZIP of PNGs</div>
+                        <div className="text-xs text-zinc-500">One QR per guest</div>
+                      </div>
+                    </a>
+                  </div>
+                </>
+              )}
+            </div>
+            <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "" }); setOpen(true); }}
+              className="btn-primary flex items-center gap-2" data-testid="add-guest-button">
+              <Plus size={16} weight="bold" /> Add Guest
+            </button>
+          </div>
         </div>
 
         {error && <div className="border border-red-500 bg-red-50 text-red-700 px-4 py-3 text-sm mb-6">{error}</div>}
@@ -246,7 +289,161 @@ export default function GuestDatabase() {
           </div>
         </div>
       )}
+
+      {importOpen && (
+        <ImportGuestsModal
+          eventId={id}
+          onClose={() => setImportOpen(false)}
+          onDone={() => { setImportOpen(false); load(); }}
+        />
+      )}
     </Layout>
+  );
+}
+
+function ImportGuestsModal({ eventId, onClose, onDone }) {
+  const inputRef = useRef(null);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [err, setErr] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+
+  const onPick = (e) => {
+    const f = e.target.files?.[0];
+    if (f) { setFile(f); setResult(null); setErr(""); }
+  };
+
+  const onDrop = (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    const f = e.dataTransfer.files?.[0];
+    if (f) { setFile(f); setResult(null); setErr(""); }
+  };
+
+  const submit = async () => {
+    if (!file) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const { data } = await api.post(`/events/${eventId}/guests/import`, fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      setResult(data);
+    } catch (e) {
+      setErr(formatApiErrorDetail(e.response?.data?.detail) || "Import failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()}
+        className="bg-white max-w-lg w-full border border-zinc-900 p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+        data-testid="import-modal">
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="text-xs uppercase tracking-[0.3em] text-zinc-500">Import</div>
+            <h3 className="font-heading text-xl font-bold">Import Guest List</h3>
+            <p className="text-sm text-zinc-600 mt-1">Upload a CSV or Excel (.xlsx) file. Duplicates by name + contact are skipped.</p>
+          </div>
+          <button onClick={onClose} data-testid="close-import-modal"><X size={18} weight="bold" /></button>
+        </div>
+
+        <a href={`${API}/events/${eventId}/guests/import-template`} target="_blank" rel="noopener"
+          className="flex items-center gap-2 border border-zinc-300 hover:border-zinc-900 px-4 py-3 text-sm transition-colors"
+          data-testid="download-template-link">
+          <FileCsv size={20} weight="bold" />
+          <div className="flex-1">
+            <div className="font-medium">Download CSV Template</div>
+            <div className="text-xs text-zinc-500">Columns: name, contact, status, table_name, seat_label</div>
+          </div>
+          <DownloadSimple size={16} weight="bold" />
+        </a>
+
+        {!result && (
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={onDrop}
+            onClick={() => inputRef.current?.click()}
+            className={`border-2 border-dashed p-8 text-center cursor-pointer transition-colors ${
+              dragOver ? "border-zinc-900 bg-zinc-50" : "border-zinc-300 hover:border-zinc-600"
+            }`}
+            data-testid="import-dropzone">
+            <UploadSimple size={32} weight="thin" className="mx-auto text-zinc-500" />
+            <div className="font-medium mt-2">
+              {file ? file.name : "Drag file here or click to select"}
+            </div>
+            <div className="text-xs text-zinc-500 mt-1">.csv or .xlsx · max ~5MB</div>
+            <input ref={inputRef} type="file" accept=".csv,.xlsx,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="hidden" onChange={onPick}
+              data-testid="import-file-input" />
+          </div>
+        )}
+
+        {err && (
+          <div className="border border-red-500 bg-red-50 text-red-700 px-3 py-2 text-sm" data-testid="import-error">{err}</div>
+        )}
+
+        {result && (
+          <div className="space-y-3" data-testid="import-result">
+            <div className="grid grid-cols-3 border border-zinc-200">
+              <Stat label="Imported" value={result.imported} accent="text-emerald-700" />
+              <Stat label="Skipped" value={result.skipped} accent="text-yellow-700" />
+              <Stat label="Errors" value={result.errors?.length || 0} accent="text-red-700" />
+            </div>
+            {result.errors?.length > 0 && (
+              <div className="border border-zinc-200 max-h-48 overflow-y-auto">
+                <div className="bg-zinc-50 border-b border-zinc-900 px-3 py-2 text-xs uppercase tracking-widest font-bold flex items-center gap-2">
+                  <WarningCircle size={14} weight="bold" /> Errors ({result.errors.length})
+                </div>
+                <ul className="divide-y divide-zinc-100 text-sm">
+                  {result.errors.map((e, i) => (
+                    <li key={i} className="px-3 py-2">
+                      <span className="text-zinc-500">Row {e.row}:</span> {e.error}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {result.imported > 0 && (
+              <div className="border border-emerald-500 bg-emerald-50 text-emerald-800 px-3 py-2 text-sm flex items-center gap-2">
+                <CheckCircle size={16} weight="fill" /> {result.imported} guest(s) imported with auto-generated QR tokens.
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex gap-3 pt-2">
+          <button onClick={onClose} className="btn-secondary flex-1" data-testid="import-cancel-button">
+            {result ? "Close" : "Cancel"}
+          </button>
+          {!result ? (
+            <button onClick={submit} disabled={!file || busy} className="btn-primary flex-1"
+              data-testid="import-submit-button">
+              {busy ? "Importing…" : "Import"}
+            </button>
+          ) : (
+            <button onClick={onDone} className="btn-primary flex-1" data-testid="import-done-button">
+              Done
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, value, accent }) {
+  return (
+    <div className="p-3 border-r border-zinc-200 last:border-r-0 text-center">
+      <div className="text-xs uppercase tracking-widest text-zinc-500">{label}</div>
+      <div className={`font-heading text-2xl font-bold mt-1 ${accent}`}>{value}</div>
+    </div>
   );
 }
 

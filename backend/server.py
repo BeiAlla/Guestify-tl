@@ -12,7 +12,18 @@ import jwt as pyjwt
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response, status
+import io
+import csv
+import zipfile
+import re
+import qrcode
+from openpyxl import load_workbook
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
+
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response, status, UploadFile, File
+from fastapi.responses import StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr
@@ -410,13 +421,277 @@ async def event_stats(event_id: str, user: dict = Depends(get_current_user)):
     }
 
 
+# ---------- Import / Export ----------
+ALLOWED_STATUSES = {"invited", "confirmed", "checked_in", "absent"}
+IMPORT_COLUMNS = ["name", "contact", "status", "table_name", "seat_label"]
+
+
+def _normalize(value):
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _parse_import_file(content: bytes, filename: str):
+    """Return list[dict] of rows. Raises HTTPException on bad file."""
+    name = (filename or "").lower()
+    rows = []
+    if name.endswith(".xlsx") or name.endswith(".xlsm"):
+        try:
+            wb = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Invalid Excel file: {e}")
+        ws = wb.active
+        header = None
+        for row in ws.iter_rows(values_only=True):
+            if header is None:
+                header = [(_normalize(c) or "").lower() for c in row]
+                continue
+            if all((c is None or str(c).strip() == "") for c in row):
+                continue
+            data = {}
+            for i, key in enumerate(header):
+                if key in IMPORT_COLUMNS:
+                    data[key] = row[i] if i < len(row) else None
+            rows.append(data)
+    elif name.endswith(".csv") or name.endswith(".txt"):
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = content.decode("latin-1")
+        reader = csv.DictReader(io.StringIO(text))
+        if not reader.fieldnames:
+            raise HTTPException(status_code=400, detail="CSV has no header row")
+        normalized_fields = [f.strip().lower() for f in reader.fieldnames]
+        for raw in reader:
+            data = {}
+            for i, key in enumerate(normalized_fields):
+                if key in IMPORT_COLUMNS:
+                    original = reader.fieldnames[i]
+                    data[key] = raw.get(original)
+            rows.append(data)
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported file type. Use .csv or .xlsx")
+    return rows
+
+
+@api_router.get("/events/{event_id}/guests/import-template")
+async def import_template(event_id: str, user: dict = Depends(get_current_user)):
+    await _assert_event_owner(event_id, user)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(IMPORT_COLUMNS)
+    writer.writerow(["John Doe", "john@example.com", "invited", "VIP 1", "S1"])
+    writer.writerow(["Jane Smith", "+62 812 3456 7890", "confirmed", "VIP 1", "S2"])
+    writer.writerow(["Bob Wilson", "bob@example.com", "", "", ""])
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue().encode("utf-8")),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="guest_import_template.csv"'},
+    )
+
+
+@api_router.post("/events/{event_id}/guests/import")
+async def import_guests(
+    event_id: str,
+    file: UploadFile = File(...),
+    user: dict = Depends(get_current_user),
+):
+    await _assert_event_owner(event_id, user)
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    rows = _parse_import_file(content, file.filename or "")
+    if not rows:
+        raise HTTPException(status_code=400, detail="No rows found in file")
+
+    existing = await db.guests.find(
+        {"event_id": event_id}, {"_id": 0, "name": 1, "contact": 1}
+    ).to_list(10000)
+    existing_keys = {
+        (g.get("name", "").strip().lower(), (g.get("contact") or "").strip().lower())
+        for g in existing
+    }
+
+    tables = await db.tables.find({"event_id": event_id}, {"_id": 0}).to_list(1000)
+    tables_by_name = {t["name"].strip().lower(): t for t in tables}
+
+    imported, skipped, errors = 0, 0, []
+    docs_to_insert = []
+    seen_in_batch = set()
+
+    for idx, row in enumerate(rows, start=2):  # row 1 = header
+        name = _normalize(row.get("name"))
+        contact = _normalize(row.get("contact"))
+        status_val = _normalize(row.get("status")).lower() or "invited"
+        table_name = _normalize(row.get("table_name"))
+        seat_label = _normalize(row.get("seat_label"))
+
+        if not name:
+            errors.append({"row": idx, "error": "Missing name"})
+            continue
+        if status_val not in ALLOWED_STATUSES:
+            errors.append({"row": idx, "error": f"Invalid status '{status_val}'"})
+            continue
+
+        key = (name.lower(), contact.lower())
+        if key in existing_keys or key in seen_in_batch:
+            skipped += 1
+            continue
+        seen_in_batch.add(key)
+
+        table_id = None
+        if table_name:
+            tnl = table_name.lower()
+            if tnl not in tables_by_name:
+                # auto-create table
+                t_id = str(uuid.uuid4())
+                t_doc = {
+                    "id": t_id,
+                    "event_id": event_id,
+                    "name": table_name,
+                    "capacity": 10,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                }
+                await db.tables.insert_one(t_doc)
+                tables_by_name[tnl] = t_doc
+            table_id = tables_by_name[tnl]["id"]
+
+        doc = {
+            "id": str(uuid.uuid4()),
+            "event_id": event_id,
+            "name": name,
+            "contact": contact or None,
+            "status": status_val,
+            "table_id": table_id,
+            "seat_label": seat_label or None,
+            "qr_token": uuid.uuid4().hex,
+            "checked_in_at": (datetime.now(timezone.utc).isoformat()
+                              if status_val == "checked_in" else None),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        docs_to_insert.append(doc)
+        imported += 1
+
+    if docs_to_insert:
+        await db.guests.insert_many(docs_to_insert)
+
+    return {"imported": imported, "skipped": skipped, "errors": errors,
+            "total_rows": len(rows)}
+
+
+def _safe_filename(s: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", s).strip("_") or "guest"
+
+
+def _qr_png_bytes(token: str, size: int = 10) -> bytes:
+    qr = qrcode.QRCode(box_size=size, border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(token)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@api_router.get("/events/{event_id}/guests/export-qr-zip")
+async def export_qr_zip(event_id: str, user: dict = Depends(get_current_user)):
+    ev = await _assert_event_owner(event_id, user)
+    guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).to_list(10000)
+    if not guests:
+        raise HTTPException(status_code=400, detail="No guests to export")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        used_names = {}
+        for g in guests:
+            base = _safe_filename(g["name"])
+            n = used_names.get(base, 0) + 1
+            used_names[base] = n
+            fname = f"{base}.png" if n == 1 else f"{base}_{n}.png"
+            zf.writestr(fname, _qr_png_bytes(g["qr_token"]))
+    buf.seek(0)
+    ev_name = _safe_filename(ev["name"])
+    return StreamingResponse(
+        buf, media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{ev_name}_qr_codes.zip"'},
+    )
+
+
+@api_router.get("/events/{event_id}/guests/export-qr-pdf")
+async def export_qr_pdf(event_id: str, user: dict = Depends(get_current_user)):
+    ev = await _assert_event_owner(event_id, user)
+    guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).to_list(10000)
+    if not guests:
+        raise HTTPException(status_code=400, detail="No guests to export")
+
+    buf = io.BytesIO()
+    page_w, page_h = A4
+    c = canvas.Canvas(buf, pagesize=A4)
+
+    cols, rows_per_page = 2, 4
+    cell_w = page_w / cols
+    cell_h = (page_h - 60) / rows_per_page  # leave space for header
+
+    def draw_header():
+        c.setFont("Helvetica-Bold", 14)
+        c.drawString(40, page_h - 30, f"{ev['name']} — Guest QR Passes")
+        c.setFont("Helvetica", 9)
+        c.drawString(40, page_h - 45, f"Total guests: {len(guests)}")
+        c.line(40, page_h - 52, page_w - 40, page_h - 52)
+
+    draw_header()
+    idx_on_page = 0
+    for g in guests:
+        col = idx_on_page % cols
+        row = idx_on_page // cols
+        x = col * cell_w
+        y = page_h - 60 - (row + 1) * cell_h
+        # QR
+        qr_img = ImageReader(io.BytesIO(_qr_png_bytes(g["qr_token"], size=8)))
+        qr_size = min(cell_w, cell_h) * 0.55
+        c.drawImage(qr_img, x + 20, y + (cell_h - qr_size) / 2,
+                    width=qr_size, height=qr_size, preserveAspectRatio=True, mask="auto")
+        # Text
+        tx = x + 30 + qr_size
+        ty = y + cell_h - 20
+        c.setFont("Helvetica-Bold", 12)
+        c.drawString(tx, ty, (g["name"] or "")[:30])
+        c.setFont("Helvetica", 9)
+        if g.get("contact"):
+            ty -= 14
+            c.drawString(tx, ty, str(g["contact"])[:35])
+        if g.get("seat_label"):
+            ty -= 14
+            c.drawString(tx, ty, f"Seat: {g['seat_label']}")
+        ty -= 14
+        c.setFont("Helvetica-Oblique", 8)
+        c.drawString(tx, ty, f"Status: {g.get('status', 'invited')}")
+
+        idx_on_page += 1
+        if idx_on_page >= cols * rows_per_page:
+            c.showPage()
+            draw_header()
+            idx_on_page = 0
+
+    c.save()
+    buf.seek(0)
+    ev_name = _safe_filename(ev["name"])
+    return StreamingResponse(
+        buf, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{ev_name}_qr_passes.pdf"'},
+    )
+
+
+
 # ---------- Boot ----------
 app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=["*"],
+    allow_origins=[],
     allow_origin_regex=".*",
     allow_methods=["*"],
     allow_headers=["*"],

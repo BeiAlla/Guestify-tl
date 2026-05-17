@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Layout from "../components/Layout";
 import { api, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Plus, Trash, X, ShieldCheck, User, PencilSimple } from "@phosphor-icons/react";
+import { Plus, Trash, X, ShieldCheck, User, PencilSimple, CalendarBlank } from "@phosphor-icons/react";
 
 export default function AdminUsers() {
   const { user: me } = useAuth();
@@ -12,6 +12,8 @@ export default function AdminUsers() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "user" });
+  const [membershipsFor, setMembershipsFor] = useState(null); // user obj
+  const [memberships, setMemberships] = useState([]);
 
   const load = async () => {
     setLoading(true);
@@ -61,6 +63,17 @@ export default function AdminUsers() {
     setEditing(u);
     setForm({ name: u.name, email: u.email, password: "", role: u.role || "user" });
     setOpen(true);
+  };
+
+  const openMemberships = async (u) => {
+    setMembershipsFor(u);
+    setMemberships([]);
+    try {
+      const { data } = await api.get(`/admin/users/${u.id}/memberships`);
+      setMemberships(data);
+    } catch (e) {
+      setError(formatApiErrorDetail(e.response?.data?.detail));
+    }
   };
 
   const adminCount = users.filter((u) => u.role === "admin").length;
@@ -125,6 +138,12 @@ export default function AdminUsers() {
                 )}
               </div>
               <div className="col-span-2 text-right">
+                {u.role !== "admin" && (
+                  <button onClick={() => openMemberships(u)} className="btn-ghost"
+                    title="View event memberships" data-testid={`memberships-${u.id}`}>
+                    <CalendarBlank size={16} weight="bold" />
+                  </button>
+                )}
                 <button onClick={() => startEdit(u)} className="btn-ghost"
                   title="Edit" data-testid={`edit-user-${u.id}`}>
                   <PencilSimple size={16} weight="bold" />
@@ -214,6 +233,56 @@ export default function AdminUsers() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Memberships modal */}
+      {membershipsFor && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setMembershipsFor(null)}>
+          <div onClick={(e) => e.stopPropagation()}
+            className="bg-white max-w-lg w-full border border-zinc-900 p-6 space-y-4 max-h-[80vh] overflow-y-auto"
+            data-testid="memberships-modal">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs uppercase tracking-widest text-zinc-500">Event Memberships</div>
+                <h3 className="font-heading text-xl font-bold">{membershipsFor.name}</h3>
+                <div className="text-xs text-zinc-600">{membershipsFor.email}</div>
+              </div>
+              <button onClick={() => setMembershipsFor(null)}><X size={18} weight="bold" /></button>
+            </div>
+            {memberships.length === 0 ? (
+              <div className="text-sm text-zinc-500 border border-dashed border-zinc-300 p-4 text-center">
+                Not assigned to any events yet.
+                <div className="text-xs mt-1">Open an event → "Event Team" → Add Member.</div>
+              </div>
+            ) : (
+              <div className="border border-zinc-200 divide-y divide-zinc-100">
+                {memberships.map((m) => (
+                  <div key={m.event_id} className="px-4 py-3 flex items-center justify-between"
+                    data-testid={`membership-row-${m.event_id}`}>
+                    <div>
+                      <div className="font-medium text-sm">{m.event_name}</div>
+                      {m.event_date && (
+                        <div className="text-xs text-zinc-500">{m.event_date}</div>
+                      )}
+                    </div>
+                    <span className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] uppercase tracking-wider font-bold ${
+                      m.role === "subadmin"
+                        ? "border border-zinc-950 bg-zinc-950 text-white"
+                        : "border border-zinc-300 text-zinc-700"
+                    }`}>
+                      {m.role === "subadmin" ? <ShieldCheck size={10} weight="bold" /> : <User size={10} weight="bold" />}
+                      {m.role}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="text-xs text-zinc-500 border-t border-zinc-200 pt-3">
+              To add/remove this user from events, open the event page and use the "Event Team" section.
+            </div>
+          </div>
         </div>
       )}
     </Layout>

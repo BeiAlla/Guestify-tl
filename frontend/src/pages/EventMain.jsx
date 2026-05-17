@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import Layout from "../components/Layout";
+import TeamSection from "../components/TeamSection";
 import { api, formatApiErrorDetail } from "../lib/api";
 import { connectPrinter, disconnectPrinter, getPrinterStatus, isBluetoothSupported, printQrTicket } from "../lib/btPrinter";
 import {
   QrCode, ArrowLeft, ArrowRight, CheckCircle, Users, Armchair,
-  CalendarBlank, MapPin, X, Camera, Printer, Bluetooth, BluetoothSlash
+  CalendarBlank, MapPin, X, Camera, Printer, Bluetooth, BluetoothSlash, ShieldCheck
 } from "@phosphor-icons/react";
 
 export default function EventMain() {
@@ -30,6 +31,9 @@ export default function EventMain() {
   };
 
   useEffect(() => { load(); }, [id]);
+
+  const effRole = event?.effective_role;
+  const canManageMembers = effRole === "admin";
 
   return (
     <Layout>
@@ -125,7 +129,21 @@ export default function EventMain() {
                     )}
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">Event Console</div>
+                    <div className="text-[10px] uppercase tracking-[0.3em] text-zinc-500 flex items-center gap-2">
+                      Event Console
+                      {effRole && (
+                        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] uppercase tracking-wider font-bold ${
+                          effRole === "admin"
+                            ? "border border-zinc-950 bg-zinc-950 text-white"
+                            : effRole === "subadmin"
+                            ? "border border-zinc-700 text-zinc-900"
+                            : "border border-zinc-300 text-zinc-600"
+                        }`} data-testid="event-role-badge">
+                          {effRole === "user" ? <Users size={10} weight="bold" /> : <ShieldCheck size={10} weight="bold" />}
+                          {effRole}
+                        </span>
+                      )}
+                    </div>
                     {event.description ? (
                       <div className="text-sm text-zinc-700 max-w-xl line-clamp-1">{event.description}</div>
                     ) : (
@@ -153,6 +171,9 @@ export default function EventMain() {
                 <StatCard label="Tables" value={stats.tables} testid="stat-tables" />
               </div>
             )}
+
+            {/* Event Team */}
+            <TeamSection eventId={id} canManage={canManageMembers} />
 
             {/* Nav cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

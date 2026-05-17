@@ -8,7 +8,7 @@ import { ArrowLeft, Plus, Trash, MagnifyingGlass, QrCode, X, DownloadSimple, Pen
 
 export default function GuestDatabase() {
   const { id } = useParams();
-  const { isAdmin } = useAuth();
+  const { isAdmin: globalAdmin } = useAuth();
   const [event, setEvent] = useState(null);
   const [guests, setGuests] = useState([]);
   const [error, setError] = useState("");
@@ -20,6 +20,8 @@ export default function GuestDatabase() {
   const [qrFor, setQrFor] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+
+  const isAdmin = event?.effective_role === "admin" || event?.effective_role === "subadmin" || globalAdmin;
 
   const load = async () => {
     try {
@@ -291,7 +293,10 @@ export default function GuestDatabase() {
                   <td className="px-4 py-3 text-zinc-700">{g.contact || "—"}</td>
                   <td className="px-4 py-3">
                     <select value={g.status} onChange={(e) => setStatus(g, e.target.value)}
-                      className={`border px-2 py-1 text-xs uppercase tracking-wider font-bold cursor-pointer rounded-none ${statusSelectClass(g.status)}`}
+                      disabled={!isAdmin}
+                      className={`border px-2 py-1 text-xs uppercase tracking-wider font-bold rounded-none ${
+                        isAdmin ? "cursor-pointer" : "cursor-not-allowed opacity-80"
+                      } ${statusSelectClass(g.status)}`}
                       data-testid={`status-select-${g.id}`}>
                       <option value="invited">Invited</option>
                       <option value="confirmed">Confirmed</option>

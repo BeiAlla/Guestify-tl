@@ -14,7 +14,7 @@ const TYPE_OPEN = "open";
 
 export default function SeatsDashboard() {
   const { id } = useParams();
-  const { isAdmin } = useAuth();
+  const { isAdmin: globalAdmin } = useAuth();
   const [event, setEvent] = useState(null);
   const [tables, setTables] = useState([]);
   const [guests, setGuests] = useState([]);
@@ -24,6 +24,8 @@ export default function SeatsDashboard() {
   const [addOpen, setAddOpen] = useState(false);
   const [addForm, setAddForm] = useState({ name: "", type: TYPE_TABLE, capacity: 8, rows: 1 });
   const [assignFor, setAssignFor] = useState(null);
+
+  const isAdmin = event?.effective_role === "admin" || event?.effective_role === "subadmin" || globalAdmin;
 
   const load = async () => {
     try {
@@ -99,6 +101,7 @@ export default function SeatsDashboard() {
 
   const assignGuest = async (guestId, seatLabel) => {
     if (!assignFor) return;
+    if (!isAdmin) return;
     await api.put(`/events/${id}/guests/${guestId}`, {
       table_id: assignFor.tableId,
       seat_label: seatLabel,
@@ -108,6 +111,7 @@ export default function SeatsDashboard() {
   };
 
   const assignGuestToOpenZone = async (guestId, tableId) => {
+    if (!isAdmin) return;
     await api.put(`/events/${id}/guests/${guestId}`, {
       table_id: tableId,
       seat_label: null,
@@ -116,8 +120,14 @@ export default function SeatsDashboard() {
   };
 
   const unassign = async (g) => {
+    if (!isAdmin) return;
     await api.put(`/events/${id}/guests/${g.id}`, { table_id: null, seat_label: null });
     load();
+  };
+
+  const handleSeatClick = (info) => {
+    if (!isAdmin) return; // read-only for users
+    setAssignFor(info);
   };
 
   return (
@@ -180,11 +190,11 @@ export default function SeatsDashboard() {
               </div>
               {view === "grid" ? (
                 <GridView tables={tableSections} guestsByAssignment={guestsByAssignment}
-                  onSeatClick={setAssignFor} onUnassign={unassign}
+                  onSeatClick={handleSeatClick} onUnassign={unassign}
                   onDeleteTable={removeTable} canDeleteTable={isAdmin} />
               ) : view === "round" ? (
                 <RoundView tables={tableSections} guestsByAssignment={guestsByAssignment}
-                  onSeatClick={setAssignFor} onUnassign={unassign}
+                  onSeatClick={handleSeatClick} onUnassign={unassign}
                   onDeleteTable={removeTable} canDeleteTable={isAdmin} />
               ) : (
                 <ListView tables={tableSections} guests={guests} onUnassign={unassign} />
@@ -203,11 +213,11 @@ export default function SeatsDashboard() {
               sections={openSections}
               guestsByAssignment={guestsByAssignment}
               guestsByTable={guestsByTable}
-              onSeatClick={setAssignFor}
+              onSeatClick={handleSeatClick}
               onUnassign={unassign}
               onDeleteTable={removeTable}
               canDelete={isAdmin}
-              onTagGuestToZone={(tableId) => setAssignFor({ tableId, tableName: tables.find((t) => t.id === tableId)?.name, seatLabel: null, openZone: true })}
+              onTagGuestToZone={(tableId) => { if (!isAdmin) return; setAssignFor({ tableId, tableName: tables.find((t) => t.id === tableId)?.name, seatLabel: null, openZone: true }); }}
             />
           )
         )}

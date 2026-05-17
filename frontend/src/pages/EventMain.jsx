@@ -43,43 +43,110 @@ export default function EventMain() {
 
         {event && (
           <>
-            <div className="border border-zinc-900 bg-white p-8 md:p-12 mb-10 grid-pattern">
-              <div className="flex flex-col md:flex-row items-start md:items-center gap-8">
-                <div className="w-28 h-28 md:w-32 md:h-32 border-2 border-zinc-950 bg-white overflow-hidden flex items-center justify-center flex-shrink-0">
-                  {event.logo_url ? (
-                    <img src={event.logo_url} alt={event.name} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="font-heading text-5xl font-bold text-zinc-950">
-                      {event.name.charAt(0).toUpperCase()}
-                    </div>
-                  )}
+            {/* Hero with photo banner */}
+            <div className="relative border border-zinc-900 overflow-hidden mb-10 bg-zinc-950" data-testid="event-hero">
+              {/* Background photo */}
+              <div className="relative h-72 md:h-96 overflow-hidden bg-zinc-900">
+                <img
+                  src={event.logo_url || `https://images.unsplash.com/photo-1519671482749-fd09be7ccebf?w=1600&q=70&auto=format`}
+                  alt={event.name}
+                  className="absolute inset-0 w-full h-full object-cover anim-slow-zoom"
+                  onError={(e) => {
+                    e.currentTarget.src = `https://images.unsplash.com/photo-1519671482749-fd09be7ccebf?w=1600&q=70&auto=format`;
+                  }}
+                />
+                {/* Gradient overlay for legibility */}
+                <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/55 to-zinc-950/10 anim-fade-in" />
+
+                {/* Top-left badge */}
+                <div className="absolute top-4 left-4 anim-fade-up delay-100">
+                  <span className="inline-flex items-center gap-2 bg-white text-zinc-950 text-[10px] uppercase tracking-[0.3em] px-3 py-1.5 font-bold">
+                    <span className="w-1.5 h-1.5 bg-emerald-500 anim-pulse-ring rounded-full" />
+                    Live Event
+                  </span>
                 </div>
-                <div className="flex-1">
-                  <div className="text-xs uppercase tracking-[0.3em] text-zinc-500 mb-2">Live Event</div>
-                  <h1 className="font-heading text-4xl md:text-5xl font-bold tracking-tight text-zinc-950"
-                    data-testid="event-name-display">
-                    {event.name}
-                  </h1>
-                  <div className="flex flex-wrap gap-4 text-sm text-zinc-700 mt-3">
-                    {event.date && <span className="inline-flex items-center gap-1.5"><CalendarBlank size={14} weight="bold" />{event.date}</span>}
-                    {event.location && <span className="inline-flex items-center gap-1.5"><MapPin size={14} weight="bold" />{event.location}</span>}
+
+                {/* Welcome text top-right */}
+                <div className="absolute top-4 right-4 anim-fade-up delay-300">
+                  <span className="text-[10px] uppercase tracking-[0.4em] text-white/80">
+                    ⟶ Welcome
+                  </span>
+                </div>
+
+                {/* Centered welcome content */}
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                  <div className="text-xs uppercase tracking-[0.4em] text-white/70 anim-fade-up delay-200">
+                    Selamat Datang di
                   </div>
-                  {event.description && <p className="text-zinc-600 mt-3 max-w-2xl">{event.description}</p>}
+                  <h1
+                    className="font-heading text-4xl md:text-6xl lg:text-7xl font-bold tracking-tight text-white mt-3 max-w-4xl leading-[1.05]"
+                    data-testid="event-name-display"
+                    aria-label={event.name}
+                  >
+                    {event.name.split(" ").map((word, wi) => (
+                      <span key={wi} className="inline-block mr-3">
+                        {word.split("").map((ch, ci) => (
+                          <span
+                            key={ci}
+                            className="anim-letter"
+                            style={{ animationDelay: `${0.35 + (wi * 0.05) + ci * 0.035}s` }}
+                          >
+                            {ch}
+                          </span>
+                        ))}
+                      </span>
+                    ))}
+                  </h1>
+                  <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-sm text-white/80 mt-5 anim-fade-up delay-700">
+                    {event.date && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <CalendarBlank size={14} weight="bold" /> {event.date}
+                      </span>
+                    )}
+                    {event.location && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin size={14} weight="bold" /> {event.location}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Action strip below photo */}
+              <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 px-6 md:px-8 py-5 bg-white border-t border-zinc-200 anim-fade-up delay-800">
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 border border-zinc-300 bg-white overflow-hidden flex items-center justify-center flex-shrink-0">
+                    {event.logo_url ? (
+                      <img src={event.logo_url} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="font-heading text-xl font-bold text-zinc-950">
+                        {event.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">Event Console</div>
+                    {event.description ? (
+                      <div className="text-sm text-zinc-700 max-w-xl line-clamp-1">{event.description}</div>
+                    ) : (
+                      <div className="text-sm text-zinc-500">Manage check-in and seating</div>
+                    )}
+                  </div>
                 </div>
                 <button
                   onClick={() => { setLastResult(null); setScanOpen(true); }}
-                  className="bg-zinc-950 text-white hover:bg-zinc-800 px-8 py-6 rounded-none transition-colors flex flex-col items-center gap-2 group"
+                  className="bg-zinc-950 text-white hover:bg-zinc-800 px-5 py-2.5 rounded-none transition-colors flex items-center justify-center gap-2 uppercase tracking-wide font-bold text-sm whitespace-nowrap"
                   data-testid="open-scanner-button"
                 >
-                  <QrCode size={36} weight="bold" />
-                  <span className="text-sm uppercase tracking-wider font-bold">Scan QR</span>
+                  <QrCode size={18} weight="bold" />
+                  <span>Scan QR</span>
                 </button>
               </div>
             </div>
 
             {/* Stats */}
             {stats && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-0 border border-zinc-200 mb-10">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-0 border border-zinc-200 mb-10 anim-fade-up delay-500" data-testid="event-stats-grid">
                 <StatCard label="Total Guests" value={stats.total} testid="stat-total" />
                 <StatCard label="Checked-In" value={stats.checked_in} accent="text-emerald-700" testid="stat-checked-in" />
                 <StatCard label="Confirmed" value={stats.confirmed} accent="text-blue-700" testid="stat-confirmed" />
@@ -90,7 +157,7 @@ export default function EventMain() {
             {/* Nav cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <Link to={`/events/${id}/seats`}
-                className="card-flat p-8 group hover:-translate-y-1 hover:border-zinc-900 hover:shadow-[6px_6px_0_0_#18181b] transition-all"
+                className="card-flat p-8 group hover:-translate-y-1 hover:border-zinc-900 hover:shadow-[6px_6px_0_0_#18181b] transition-all anim-fade-up delay-600"
                 data-testid="nav-seats-link">
                 <Armchair size={32} weight="bold" />
                 <div className="text-xs uppercase tracking-widest text-zinc-500 mt-4">Page 2</div>
@@ -101,7 +168,7 @@ export default function EventMain() {
                 </div>
               </Link>
               <Link to={`/events/${id}/guests`}
-                className="card-flat p-8 group hover:-translate-y-1 hover:border-zinc-900 hover:shadow-[6px_6px_0_0_#18181b] transition-all"
+                className="card-flat p-8 group hover:-translate-y-1 hover:border-zinc-900 hover:shadow-[6px_6px_0_0_#18181b] transition-all anim-fade-up delay-700"
                 data-testid="nav-guests-link">
                 <Users size={32} weight="bold" />
                 <div className="text-xs uppercase tracking-widest text-zinc-500 mt-4">Page 3</div>

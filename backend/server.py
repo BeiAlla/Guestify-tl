@@ -52,7 +52,12 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    if not hashed or not isinstance(hashed, str):
+        return False
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except (ValueError, TypeError):
+        return False
 
 
 def create_access_token(user_id: str, email: str) -> str:
@@ -1459,28 +1464,31 @@ async def startup():
     # Seed / sync admin (idempotent — env vars are source of truth)
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@example.com").lower()
     admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
-    existing = await db.users.find_one({"email": admin_email})
-    if not existing:
-        await db.users.insert_one({
-            "id": str(uuid.uuid4()),
-            "name": "Admin",
-            "email": admin_email,
-            "password_hash": hash_password(admin_password),
-            "role": "admin",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        })
-        logger.info(f"Seeded admin user: {admin_email}")
-    else:
-        # Keep admin password in sync with ADMIN_PASSWORD env var so secret changes take effect.
-        # Also re-assert role=admin in case it was changed.
-        updates = {}
-        if not verify_password(admin_password, existing.get("password_hash", "")):
-            updates["password_hash"] = hash_password(admin_password)
-        if existing.get("role") != "admin":
-            updates["role"] = "admin"
-        if updates:
-            await db.users.update_one({"id": existing["id"]}, {"$set": updates})
-            logger.info(f"Updated admin user {admin_email}: {list(updates.keys())}")
+    try:
+        existing = await db.users.find_one({"email": admin_email})
+        if not existing:
+            await db.users.insert_one({
+                "id": str(uuid.uuid4()),
+                "name": "Admin",
+                "email": admin_email,
+                "password_hash": hash_password(admin_password),
+                "role": "admin",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            })
+            logger.info(f"Seeded admin user: {admin_email}")
+        else:
+            # Keep admin password in sync with ADMIN_PASSWORD env var so secret changes take effect.
+            updates = {}
+            if not verify_password(admin_password, existing.get("password_hash", "")):
+                updates["password_hash"] = hash_password(admin_password)
+            if existing.get("role") != "admin":
+                updates["role"] = "admin"
+            if updates:
+                await db.users.update_one({"id": existing["id"]}, {"$set": updates})
+                logger.info(f"Updated admin user {admin_email}: {list(updates.keys())}")
+    except Exception as exc:
+        # Never let admin seed crash the app on startup.
+        logger.exception(f"Admin seed failed for {admin_email}: {exc}")
 
 
 @app.on_event("shutdown")

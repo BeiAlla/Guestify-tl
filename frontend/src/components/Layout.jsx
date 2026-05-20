@@ -1,10 +1,13 @@
 import { Link, useNavigate } from "react-router-dom";
+import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { SignOut, CalendarBlank, User, UsersThree } from "@phosphor-icons/react";
+import { SignOut, CalendarBlank, User, UsersThree, LockKey } from "@phosphor-icons/react";
+import ChangePasswordModal from "./ChangePasswordModal";
 
 export default function Layout({ children }) {
   const { user, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const [changePwOpen, setChangePwOpen] = useState(false);
 
   const handleLogout = async () => {
     await logout();
@@ -46,6 +49,14 @@ export default function Layout({ children }) {
                 </span>
               </div>
               <button
+                onClick={() => setChangePwOpen(true)}
+                className="btn-ghost flex items-center gap-2 text-sm uppercase tracking-wide font-bold"
+                title="Change password"
+                data-testid="change-password-link">
+                <LockKey size={16} weight="bold" />
+                <span className="hidden md:inline">Password</span>
+              </button>
+              <button
                 onClick={handleLogout}
                 className="btn-secondary flex items-center gap-2"
                 data-testid="logout-button"
@@ -64,6 +75,7 @@ export default function Layout({ children }) {
           <span>{isAdmin ? "Admin" : "Team"} Console v1</span>
         </div>
       </footer>
+      {changePwOpen && <ChangePasswordModal onClose={() => setChangePwOpen(false)} />}
     </div>
   );
 }

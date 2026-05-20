@@ -15,8 +15,8 @@ export default function Layout({ children }) {
   };
 
   return (
-    <div className="min-h-screen bg-white flex flex-col">
-      <header className="border-b border-zinc-200 bg-white sticky top-0 z-30">
+    <div className="min-h-screen flex flex-col has-site-bg-content">
+      <header className="border-b border-zinc-200 bg-white/90 backdrop-blur-sm sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link to="/events" className="flex items-center gap-3" data-testid="brand-home-link">
             <div className="w-8 h-8 bg-zinc-950 flex items-center justify-center">

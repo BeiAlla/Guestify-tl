@@ -22,8 +22,8 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-white">
-      <div className="hidden lg:flex flex-col justify-between p-12 bg-zinc-950 text-white">
+    <div className="min-h-screen grid lg:grid-cols-2 has-site-bg-content">
+      <div className="hidden lg:flex flex-col justify-between p-12 bg-zinc-950/95 text-white backdrop-blur-sm">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 bg-white flex items-center justify-center">
             <CalendarBlank size={20} color="#09090b" weight="bold" />

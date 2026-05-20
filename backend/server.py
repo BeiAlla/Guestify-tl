@@ -123,6 +123,27 @@ def is_global_admin(user: dict) -> bool:
     return user.get("role") == "admin"
 
 
+# ---------- Branding (global site-wide background) ----------
+class BrandingIn(BaseModel):
+    background_image_url: Optional[str] = None  # base64 data URL or http URL; "" clears it
+
+
+@api_router.get("/branding")
+async def get_branding():
+    """Public — used by all pages including login."""
+    doc = await db.settings.find_one({"id": "branding"}, {"_id": 0})
+    return doc or {"id": "branding", "background_image_url": None}
+
+
+@api_router.put("/branding")
+async def set_branding(payload: BrandingIn, _admin: dict = Depends(require_admin)):
+    bg = payload.background_image_url
+    update = {"background_image_url": (bg or None)}
+    await db.settings.update_one({"id": "branding"}, {"$set": update}, upsert=True)
+    doc = await db.settings.find_one({"id": "branding"}, {"_id": 0})
+    return doc
+
+
 def event_role_for(user: dict, event: dict) -> Optional[str]:
     """Returns the effective role this user has on this event:
     'admin' (global), 'subadmin', 'user', or None.

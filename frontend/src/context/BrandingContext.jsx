@@ -1,0 +1,39 @@
+import { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
+import axios from "axios";
+import { API } from "../lib/api";
+
+const BrandingContext = createContext({ bg: null, refresh: () => {}, setBg: () => {} });
+
+export function BrandingProvider({ children }) {
+  const [bg, setBgState] = useState(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const { data } = await axios.get(`${API}/branding`);
+      setBgState(data?.background_image_url || null);
+    } catch {
+      setBgState(null);
+    }
+  }, []);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  // Apply CSS variable to <html> so all pages can use it
+  useEffect(() => {
+    const el = document.documentElement;
+    if (bg) {
+      el.style.setProperty("--site-bg", `url(${JSON.stringify(bg).replace(/^"|"$/g, "")})`);
+      el.classList.add("has-site-bg");
+    } else {
+      el.style.removeProperty("--site-bg");
+      el.classList.remove("has-site-bg");
+    }
+  }, [bg]);
+
+  const value = useMemo(() => ({ bg, refresh, setBg: setBgState }), [bg, refresh]);
+  return <BrandingContext.Provider value={value}>{children}</BrandingContext.Provider>;
+}
+
+export function useBranding() {
+  return useContext(BrandingContext);
+}

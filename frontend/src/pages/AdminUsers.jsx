@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import Layout from "../components/Layout";
 import { api, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Plus, Trash, X, ShieldCheck, User, PencilSimple, CalendarBlank } from "@phosphor-icons/react";
+import { useBranding } from "../context/BrandingContext";
+import ImageUploadField from "../components/ImageUploadField";
+import { Plus, Trash, X, ShieldCheck, User, PencilSimple, CalendarBlank, Image as ImageIcon } from "@phosphor-icons/react";
 
 export default function AdminUsers() {
   const { user: me } = useAuth();
@@ -99,6 +101,8 @@ export default function AdminUsers() {
         {error && (
           <div className="border border-red-500 bg-red-50 text-red-700 px-4 py-3 text-sm mb-6" data-testid="admin-error">{error}</div>
         )}
+
+        <BrandingSection />
 
         <div className="border border-zinc-200 bg-white">
           <div className="grid grid-cols-12 border-b-2 border-zinc-900 bg-zinc-50 px-4 py-3 text-xs uppercase tracking-wider font-bold">
@@ -288,3 +292,69 @@ export default function AdminUsers() {
     </Layout>
   );
 }
+
+function BrandingSection() {
+  const { bg, setBg } = useBranding();
+  const [draft, setDraft] = useState(bg || "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => { setDraft(bg || ""); }, [bg]);
+
+  const save = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const { data } = await api.put("/branding", { background_image_url: draft || null });
+      setBg(data.background_image_url || null);
+      setMsg(data.background_image_url ? "Background updated." : "Background removed.");
+    } catch (e) {
+      setMsg(formatApiErrorDetail(e.response?.data?.detail) || e.message);
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(""), 3000);
+    }
+  };
+
+  const dirty = (draft || "") !== (bg || "");
+
+  return (
+    <div className="border-2 border-zinc-900 bg-white p-5 mb-6" data-testid="branding-section">
+      <div className="flex items-center gap-2 mb-1">
+        <ImageIcon size={18} weight="bold" />
+        <h2 className="font-heading text-xl font-bold">Site Background</h2>
+      </div>
+      <p className="text-sm text-zinc-600 mb-4">
+        Upload a JPG / PNG to use as a subtle background on Login, Events list, and Event pages.
+        Leave empty for a plain background.
+      </p>
+      <ImageUploadField
+        value={draft}
+        onChange={setDraft}
+        testid="branding-bg-upload"
+        hint="High-res landscape image works best. Max 2 MB."
+        maxMB={2}
+      />
+      <div className="flex items-center gap-3 mt-4">
+        <button
+          onClick={save}
+          disabled={!dirty || busy}
+          className="btn-primary disabled:opacity-40"
+          data-testid="branding-save-button">
+          {busy ? "Saving…" : dirty ? "Save Background" : "Saved"}
+        </button>
+        {bg && (
+          <button
+            onClick={() => setDraft("")}
+            disabled={busy}
+            className="btn-secondary"
+            data-testid="branding-clear-button">
+            Clear
+          </button>
+        )}
+        {msg && <span className="text-sm text-zinc-700">{msg}</span>}
+      </div>
+    </div>
+  );
+}
+

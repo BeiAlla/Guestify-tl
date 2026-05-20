@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import Layout from "../components/Layout";
 import { api, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import ImageUploadField from "../components/ImageUploadField";
 import { Plus, CalendarBlank, MapPin, ArrowRight, Trash, X } from "@phosphor-icons/react";
 
 const EVENT_IMAGES = [
@@ -179,13 +180,13 @@ export default function EventsList() {
                   data-testid="event-location-input" />
               </div>
             </div>
-            <div>
-              <label className="label-flat">Logo URL (background image)</label>
-              <input className="input-flat" placeholder="https://…" value={form.logo_url}
-                onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
-                data-testid="event-logo-input" />
-              <div className="text-[10px] uppercase tracking-widest text-zinc-500 mt-1">Used as background on Live Board</div>
-            </div>
+            <ImageUploadField
+              label="Background Image (Live Board)"
+              value={form.logo_url}
+              onChange={(v) => setForm({ ...form, logo_url: v })}
+              testid="event-logo-upload"
+              hint="Used as full-screen background on Live Board"
+            />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="label-flat">Organizer (EO) Name</label>
@@ -194,13 +195,14 @@ export default function EventsList() {
                   onChange={(e) => setForm({ ...form, organizer_name: e.target.value })}
                   data-testid="event-organizer-name-input" />
               </div>
-              <div>
-                <label className="label-flat">Organizer Logo URL</label>
-                <input className="input-flat" placeholder="https://…"
-                  value={form.organizer_logo_url}
-                  onChange={(e) => setForm({ ...form, organizer_logo_url: e.target.value })}
-                  data-testid="event-organizer-logo-input" />
-              </div>
+              <ImageUploadField
+                label="Organizer Logo"
+                value={form.organizer_logo_url}
+                onChange={(v) => setForm({ ...form, organizer_logo_url: v })}
+                testid="event-organizer-logo-upload"
+                hint="Small logo shown on Live Board"
+                maxMB={1}
+              />
             </div>
             <div>
               <label className="label-flat">Description</label>

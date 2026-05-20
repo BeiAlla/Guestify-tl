@@ -16,16 +16,15 @@ import {
 
 const POLL_MS = 4000;
 
-// Speak guest name using browser SpeechSynthesis (English).
-function speakWelcome(guest) {
+// Speak event name welcome using browser SpeechSynthesis (English).
+function speakWelcome(eventName, isVip) {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
   try {
     window.speechSynthesis.cancel();
-    const prefix = guest.vip ? "VIP arrival! Welcome, " : "Welcome, ";
-    const u = new SpeechSynthesisUtterance(`${prefix}${guest.name}`);
+    const u = new SpeechSynthesisUtterance(`Welcome to ${eventName}`);
     u.lang = "en-US";
     u.rate = 0.95;
-    u.pitch = guest.vip ? 1.15 : 1.0;
+    u.pitch = isVip ? 1.15 : 1.0;
     u.volume = 1;
     window.speechSynthesis.speak(u);
   } catch {
@@ -80,7 +79,7 @@ export default function LiveBoard() {
           fireConfetti();
         }
         if (audioOnRef.current && newGuests[0]) {
-          speakWelcome(newGuests[0]);
+          speakWelcome(feed.event?.name || "the event", !!newGuests[0].vip);
         }
         setTimeout(() => setNewIds(new Set()), 6000);
       }

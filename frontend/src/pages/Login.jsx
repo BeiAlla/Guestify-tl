@@ -28,7 +28,7 @@ export default function Login() {
           <div className="w-9 h-9 bg-white flex items-center justify-center">
             <CalendarBlank size={20} color="#09090b" weight="bold" />
           </div>
-          <div className="font-heading font-bold text-xl">EventOps</div>
+          <div className="font-heading font-bold text-xl">Guestify-TL</div>
         </div>
         <div className="space-y-6">
           <p className="text-xs uppercase tracking-[0.3em] text-zinc-400">Operator Console</p>

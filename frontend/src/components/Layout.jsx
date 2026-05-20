@@ -22,7 +22,7 @@ export default function Layout({ children }) {
             <div className="w-8 h-8 bg-zinc-950 flex items-center justify-center">
               <CalendarBlank size={18} color="#ffffff" weight="bold" />
             </div>
-            <div className="font-heading font-bold text-lg tracking-tight">EventOps</div>
+            <div className="font-heading font-bold text-lg tracking-tight">Guestify-TL</div>
             <span className="hidden sm:inline-block text-[10px] uppercase tracking-widest text-zinc-500 border border-zinc-200 px-1.5 py-0.5 ml-2">
               {isAdmin ? "Admin Console" : "Team Console"}
             </span>
@@ -71,7 +71,7 @@ export default function Layout({ children }) {
       <main className="flex-1">{children}</main>
       <footer className="border-t border-zinc-200 py-6 mt-12">
         <div className="max-w-7xl mx-auto px-6 text-xs uppercase tracking-widest text-zinc-500 flex justify-between">
-          <span>© {new Date().getFullYear()} EventOps</span>
+          <span>© {new Date().getFullYear()} Guestify-TL</span>
           <span>{isAdmin ? "Admin" : "Team"} Console v1</span>
         </div>
       </footer>

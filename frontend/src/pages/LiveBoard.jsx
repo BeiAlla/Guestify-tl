@@ -245,7 +245,7 @@ export default function LiveBoard() {
             </div>
 
             <div className="border-t border-white/10 pt-3 mt-3 text-[9px] uppercase tracking-[0.3em] text-zinc-500 text-center">
-              Auto-updates · EventOps Live
+              Auto-updates · Guestify-TL Live
             </div>
           </div>
         </div>

@@ -2,7 +2,13 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { API } from "../lib/api";
 import axios from "axios";
-import { CheckCircle, Users, CalendarBlank, MapPin } from "@phosphor-icons/react";
+import {
+  CheckCircle,
+  CalendarBlank,
+  MapPin,
+  ArrowsOut,
+  ArrowsIn,
+} from "@phosphor-icons/react";
 
 const POLL_MS = 4000;
 
@@ -11,26 +17,25 @@ export default function LiveBoard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [newIds, setNewIds] = useState(new Set());
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const prevIdsRef = useRef(new Set());
   const lastUpdateRef = useRef(null);
+  const containerRef = useRef(null);
 
   const fetchFeed = useCallback(async () => {
     try {
-      const params = lastUpdateRef.current ? { since: lastUpdateRef.current } : {};
       const { data: feed } = await axios.get(`${API}/events/${id}/live`, {
         params: { limit: 30 },
         withCredentials: false,
       });
       setData(feed);
       const ids = new Set((feed.recent_check_ins || []).map((g) => g.id));
-      // Detect new ones since last poll
       const newSet = new Set();
       for (const i of ids) {
         if (!prevIdsRef.current.has(i)) newSet.add(i);
       }
       if (prevIdsRef.current.size > 0 && newSet.size > 0) {
         setNewIds(newSet);
-        // clear highlight after 6s
         setTimeout(() => setNewIds(new Set()), 6000);
       }
       prevIdsRef.current = ids;
@@ -47,6 +52,26 @@ export default function LiveBoard() {
     const t = setInterval(fetchFeed, POLL_MS);
     return () => clearInterval(t);
   }, [fetchFeed]);
+
+  // Fullscreen handling
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await (containerRef.current?.requestFullscreen?.() ||
+          document.documentElement.requestFullscreen());
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch (e) {
+      // ignore - some browsers block on programmatic call
+    }
+  };
 
   if (error) {
     return (
@@ -71,131 +96,160 @@ export default function LiveBoard() {
   const featured = list[0];
   const rest = list.slice(1, 10);
   const stats = data.stats || {};
+  const FALLBACK_BG = "https://images.unsplash.com/photo-1519671482749-fd09be7ccebf?w=1920&q=70&auto=format";
+  const bgUrl = ev.logo_url || FALLBACK_BG;
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white overflow-hidden">
-      {/* Header */}
-      <header className="px-8 py-5 flex items-center justify-between border-b border-zinc-800 anim-fade-up">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-white text-zinc-950 flex items-center justify-center font-heading text-2xl font-bold">
-            {ev.name?.charAt(0).toUpperCase() || "E"}
-          </div>
-          <div>
-            <h1 className="font-heading text-2xl font-bold tracking-tight">{ev.name}</h1>
-            <div className="flex items-center gap-3 text-xs uppercase tracking-widest text-zinc-400 mt-1">
-              {ev.date && <span className="flex items-center gap-1"><CalendarBlank size={11} weight="bold" /> {ev.date}</span>}
-              {ev.location && <span className="flex items-center gap-1"><MapPin size={11} weight="bold" /> {ev.location}</span>}
+    <div
+      ref={containerRef}
+      className="relative min-h-screen text-white overflow-hidden bg-zinc-950"
+      data-testid="live-board"
+    >
+      {/* Background image with dark overlay */}
+      <div
+        className="absolute inset-0 bg-cover bg-center scale-105"
+        style={{ backgroundImage: `url(${bgUrl})`, filter: "brightness(0.55) saturate(1.1)" }}
+        aria-hidden="true"
+      />
+      <div className="absolute inset-0 bg-gradient-to-r from-zinc-950/95 via-zinc-950/70 to-zinc-950/95" aria-hidden="true" />
+      <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/30 to-transparent" aria-hidden="true" />
+
+      {/* Content */}
+      <div className="relative z-10 flex flex-col min-h-screen">
+        {/* Header */}
+        <header className="px-8 py-5 flex items-center justify-between border-b border-white/10 anim-fade-up">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-white text-zinc-950 flex items-center justify-center font-heading text-2xl font-bold">
+              {ev.name?.charAt(0).toUpperCase() || "E"}
+            </div>
+            <div>
+              <h1 className="font-heading text-2xl font-bold tracking-tight">{ev.name}</h1>
+              <div className="flex items-center gap-3 text-xs uppercase tracking-widest text-zinc-300 mt-1">
+                {ev.date && <span className="flex items-center gap-1"><CalendarBlank size={11} weight="bold" /> {ev.date}</span>}
+                {ev.location && <span className="flex items-center gap-1"><MapPin size={11} weight="bold" /> {ev.location}</span>}
+              </div>
             </div>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-2 h-2 bg-emerald-400 rounded-full anim-pulse-ring" />
-          <span className="text-xs uppercase tracking-[0.4em] text-zinc-400">Live</span>
-        </div>
-      </header>
+          <div className="flex items-center gap-5">
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 bg-emerald-400 rounded-full anim-pulse-ring" />
+              <span className="text-xs uppercase tracking-[0.4em] text-zinc-300">Live</span>
+            </div>
+            <button
+              onClick={toggleFullscreen}
+              title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+              className="px-3 py-2 border border-white/20 hover:border-white/60 bg-black/30 hover:bg-black/50 transition-colors flex items-center gap-2 text-xs uppercase tracking-widest"
+              data-testid="fullscreen-toggle">
+              {isFullscreen ? <ArrowsIn size={14} weight="bold" /> : <ArrowsOut size={14} weight="bold" />}
+              <span className="hidden md:inline">{isFullscreen ? "Exit" : "Fullscreen"}</span>
+            </button>
+          </div>
+        </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-0 min-h-[calc(100vh-80px)]">
-        {/* Featured (most recent) — takes 2 cols */}
-        <div className="lg:col-span-2 border-r border-zinc-800 p-10 flex flex-col justify-center">
-          {featured ? (
-            <div key={featured.id} className="anim-fade-up">
-              <div className="text-xs uppercase tracking-[0.5em] text-emerald-400 mb-4 flex items-center gap-2">
-                <CheckCircle size={14} weight="fill" /> Just Arrived
-              </div>
-              <h2 className="font-heading text-5xl md:text-7xl lg:text-8xl font-bold leading-[0.95] tracking-tight" data-testid="featured-name">
-                Welcome,<br />
-                <span className="text-emerald-300">{featured.name}</span>
-              </h2>
-              {featured.partner_name !== null && featured.partner_name !== undefined && (
-                <div className="text-2xl md:text-3xl text-zinc-300 mt-4">
-                  + {featured.partner_name || "Partner"}
+        {/* 80/20 split: main area + sidebar */}
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-5 gap-0">
+          {/* Featured (main 80%) */}
+          <div className="lg:col-span-4 border-r border-white/10 p-10 lg:p-16 flex flex-col justify-center">
+            {featured ? (
+              <div key={featured.id} className="anim-fade-up">
+                <div className="text-xs uppercase tracking-[0.5em] text-emerald-300 mb-6 flex items-center gap-2">
+                  <CheckCircle size={14} weight="fill" /> Just Arrived
                 </div>
-              )}
-              <div className="flex flex-wrap items-center gap-8 mt-10">
-                {featured.table_name && (
-                  <div>
-                    <div className="text-xs uppercase tracking-[0.3em] text-zinc-500">Table</div>
-                    <div className="font-heading text-4xl font-bold mt-1">{featured.table_name}</div>
+                <h2
+                  className="font-heading font-bold leading-[0.9] tracking-tight text-6xl md:text-8xl lg:text-9xl"
+                  data-testid="featured-name">
+                  Welcome,<br />
+                  <span className="text-emerald-300 drop-shadow-[0_2px_30px_rgba(110,231,183,0.35)]">{featured.name}</span>
+                </h2>
+                {featured.partner_name !== null && featured.partner_name !== undefined && (
+                  <div className="text-3xl md:text-4xl text-zinc-200 mt-6">
+                    + {featured.partner_name || "Partner"}
                   </div>
                 )}
-                {featured.seat_label && (
-                  <div>
-                    <div className="text-xs uppercase tracking-[0.3em] text-zinc-500">Seat</div>
-                    <div className="font-heading text-4xl font-bold mt-1 text-amber-300">{featured.seat_label}</div>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="text-center">
-              <div className="text-xs uppercase tracking-[0.5em] text-zinc-500 mb-3">Awaiting first arrival</div>
-              <h2 className="font-heading text-4xl md:text-6xl font-bold text-zinc-700">No check-ins yet</h2>
-              <p className="text-zinc-500 mt-3">The board will update automatically as guests arrive.</p>
-            </div>
-          )}
-        </div>
-
-        {/* Right column: stats + recent list */}
-        <div className="p-8 flex flex-col">
-          {/* Stats */}
-          <div className="grid grid-cols-2 gap-4 mb-8">
-            <StatTile label="Checked-In" value={stats.checked_in ?? 0} accent="text-emerald-300" />
-            <StatTile label="Total Guests" value={stats.total ?? 0} />
-          </div>
-
-          {/* Progress bar */}
-          {stats.total > 0 && (
-            <div className="mb-8">
-              <div className="text-xs uppercase tracking-widest text-zinc-500 mb-2">Attendance</div>
-              <div className="h-2 bg-zinc-800 overflow-hidden">
-                <div className="h-full bg-emerald-400 transition-all duration-700"
-                  style={{ width: `${Math.round((stats.checked_in / stats.total) * 100)}%` }} />
-              </div>
-              <div className="text-xs text-zinc-500 mt-1">
-                {Math.round((stats.checked_in / stats.total) * 100)}% present
-              </div>
-            </div>
-          )}
-
-          {/* Recent list */}
-          <div className="flex-1 overflow-hidden">
-            <div className="text-xs uppercase tracking-[0.3em] text-zinc-500 mb-3">Recent Arrivals</div>
-            {rest.length === 0 ? (
-              <div className="text-sm text-zinc-600">More arrivals will appear here.</div>
-            ) : (
-              <ul className="space-y-2.5" data-testid="recent-list">
-                {rest.map((g) => (
-                  <li key={g.id}
-                    className={`px-3 py-2.5 border-l-2 transition-all duration-500 ${
-                      newIds.has(g.id)
-                        ? "border-emerald-300 bg-emerald-900/30"
-                        : "border-zinc-800 hover:border-zinc-600"
-                    }`}>
-                    <div className="font-medium text-base">{g.name}</div>
-                    <div className="text-xs uppercase tracking-widest text-zinc-500 mt-0.5">
-                      {g.table_name ? `${g.table_name} · ` : ""}
-                      {g.seat_label ? `Seat ${g.seat_label}` : "—"}
+                <div className="flex flex-wrap items-center gap-10 mt-12">
+                  {featured.table_name && (
+                    <div>
+                      <div className="text-xs uppercase tracking-[0.3em] text-zinc-400">Table</div>
+                      <div className="font-heading text-5xl md:text-6xl font-bold mt-1">{featured.table_name}</div>
                     </div>
-                  </li>
-                ))}
-              </ul>
+                  )}
+                  {featured.seat_label && (
+                    <div>
+                      <div className="text-xs uppercase tracking-[0.3em] text-zinc-400">Seat</div>
+                      <div className="font-heading text-5xl md:text-6xl font-bold mt-1 text-amber-300">{featured.seat_label}</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="text-center">
+                <div className="text-xs uppercase tracking-[0.5em] text-zinc-400 mb-3">Awaiting first arrival</div>
+                <h2 className="font-heading text-5xl md:text-7xl font-bold text-zinc-500">No check-ins yet</h2>
+                <p className="text-zinc-400 mt-3">The board will update automatically as guests arrive.</p>
+              </div>
             )}
           </div>
 
-          <div className="border-t border-zinc-800 pt-4 mt-4 text-[10px] uppercase tracking-[0.3em] text-zinc-600 text-center">
-            Auto-updates every 4 seconds · EventOps Live
+          {/* Sidebar (20%) — compact stats + list */}
+          <div className="lg:col-span-1 p-5 lg:p-6 flex flex-col bg-black/30">
+            {/* Compact stat */}
+            <div className="border border-white/15 bg-black/40 px-4 py-4 mb-5">
+              <div className="text-[10px] uppercase tracking-[0.3em] text-zinc-400">Checked-In</div>
+              <div className="flex items-baseline gap-2 mt-1">
+                <span
+                  className="font-heading font-bold text-emerald-300 text-4xl md:text-5xl leading-none"
+                  data-testid="stat-checked-in">
+                  {stats.checked_in ?? 0}
+                </span>
+                <span className="text-zinc-400 text-xl">/ {stats.total ?? 0}</span>
+              </div>
+              {stats.total > 0 && (
+                <>
+                  <div className="h-1.5 bg-white/10 mt-3 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-700"
+                      style={{ width: `${Math.round((stats.checked_in / stats.total) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="text-[10px] uppercase tracking-widest text-zinc-400 mt-1.5">
+                    {Math.round((stats.checked_in / stats.total) * 100)}% present
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Recent list */}
+            <div className="flex-1 overflow-hidden">
+              <div className="text-[10px] uppercase tracking-[0.3em] text-zinc-400 mb-2.5">Recent Arrivals</div>
+              {rest.length === 0 ? (
+                <div className="text-xs text-zinc-500">More arrivals will appear here.</div>
+              ) : (
+                <ul className="space-y-1.5" data-testid="recent-list">
+                  {rest.map((g) => (
+                    <li
+                      key={g.id}
+                      className={`px-2.5 py-1.5 border-l-2 transition-all duration-500 ${
+                        newIds.has(g.id)
+                          ? "border-emerald-300 bg-emerald-900/40"
+                          : "border-white/10 hover:border-white/40 bg-black/20"
+                      }`}>
+                      <div className="font-medium text-sm truncate">{g.name}</div>
+                      <div className="text-[10px] uppercase tracking-widest text-zinc-400 mt-0.5 truncate">
+                        {g.table_name ? `${g.table_name}` : ""}
+                        {g.seat_label ? ` · S${g.seat_label.replace(/^S/, "")}` : ""}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="border-t border-white/10 pt-3 mt-3 text-[9px] uppercase tracking-[0.3em] text-zinc-500 text-center">
+              Auto-updates · EventOps Live
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-function StatTile({ label, value, accent = "text-white" }) {
-  return (
-    <div className="border border-zinc-800 p-4">
-      <div className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">{label}</div>
-      <div className={`font-heading text-4xl md:text-5xl font-bold mt-1 ${accent}`}>{value}</div>
     </div>
   );
 }

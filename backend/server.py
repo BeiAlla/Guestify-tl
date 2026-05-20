@@ -1375,7 +1375,7 @@ async def startup():
     await db.guests.create_index([("event_id", 1), ("qr_token", 1)])
     await db.tables.create_index("event_id")
 
-    # Seed admin
+    # Seed / sync admin (idempotent — env vars are source of truth)
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@example.com").lower()
     admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
     existing = await db.users.find_one({"email": admin_email})
@@ -1389,6 +1389,17 @@ async def startup():
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
         logger.info(f"Seeded admin user: {admin_email}")
+    else:
+        # Keep admin password in sync with ADMIN_PASSWORD env var so secret changes take effect.
+        # Also re-assert role=admin in case it was changed.
+        updates = {}
+        if not verify_password(admin_password, existing.get("password_hash", "")):
+            updates["password_hash"] = hash_password(admin_password)
+        if existing.get("role") != "admin":
+            updates["role"] = "admin"
+        if updates:
+            await db.users.update_one({"id": existing["id"]}, {"$set": updates})
+            logger.info(f"Updated admin user {admin_email}: {list(updates.keys())}")
 
 
 @app.on_event("shutdown")

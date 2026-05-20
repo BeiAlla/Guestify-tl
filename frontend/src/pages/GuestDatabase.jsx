@@ -378,13 +378,29 @@ export default function GuestDatabase() {
                 data-testid="guest-contact-input" />
             </div>
             <div className="border-t border-zinc-200 pt-4">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={form.has_partner}
-                  onChange={(e) => setForm({ ...form, has_partner: e.target.checked })}
-                  className="accent-zinc-950 w-4 h-4"
-                  data-testid="has-partner-checkbox" />
-                <span className="text-sm font-medium">Undangan untuk 2 orang (with partner)</span>
-              </label>
+              <label className="label-flat">QR Pass Type</label>
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                <label className={`flex items-start gap-2 p-3 border-2 cursor-pointer transition-all ${!form.has_partner ? "border-zinc-950 bg-zinc-50" : "border-zinc-200 hover:border-zinc-400"}`}>
+                  <input type="radio" name="qr_pass_type" checked={!form.has_partner}
+                    onChange={() => setForm({ ...form, has_partner: false, partner_name: "" })}
+                    className="mt-1"
+                    data-testid="pass-type-single" />
+                  <div>
+                    <div className="font-bold text-sm">1 Seat</div>
+                    <div className="text-xs text-zinc-600">Single guest. 1 QR = 1 entry.</div>
+                  </div>
+                </label>
+                <label className={`flex items-start gap-2 p-3 border-2 cursor-pointer transition-all ${form.has_partner ? "border-zinc-950 bg-zinc-50" : "border-zinc-200 hover:border-zinc-400"}`}>
+                  <input type="radio" name="qr_pass_type" checked={!!form.has_partner}
+                    onChange={() => setForm({ ...form, has_partner: true })}
+                    className="mt-1"
+                    data-testid="pass-type-couple" />
+                  <div>
+                    <div className="font-bold text-sm">2 Seats (couple)</div>
+                    <div className="text-xs text-zinc-600">Guest + partner. 1 QR = 2 adjacent seats.</div>
+                  </div>
+                </label>
+              </div>
               {form.has_partner && (
                 <div className="mt-3">
                   <label className="label-flat">Partner Name (optional)</label>

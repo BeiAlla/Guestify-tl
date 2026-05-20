@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { API } from "../lib/api";
 import axios from "axios";
 import confetti from "canvas-confetti";
+import { useBranding } from "../context/BrandingContext";
 import {
   CheckCircle,
   CalendarBlank,
@@ -16,7 +17,7 @@ import {
 
 const POLL_MS = 4000;
 
-// Speak event name welcome using browser SpeechSynthesis (English).
+// Speak event name welcome using browser SpeechSynthesis (English) — fallback when no sound file uploaded.
 function speakWelcome(eventName, isVip) {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
   try {
@@ -32,6 +33,18 @@ function speakWelcome(eventName, isVip) {
   }
 }
 
+function playCustomSound(url) {
+  if (!url) return false;
+  try {
+    const a = new Audio(url);
+    a.volume = 1;
+    a.play().catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function fireConfetti() {
   const defaults = { spread: 70, ticks: 70, gravity: 0.9, decay: 0.94, startVelocity: 30 };
   confetti({ ...defaults, particleCount: 80, origin: { x: 0.2, y: 0.7 }, colors: ["#facc15", "#fbbf24", "#fde047", "#ffffff"] });
@@ -41,6 +54,7 @@ function fireConfetti() {
 
 export default function LiveBoard() {
   const { id } = useParams();
+  const { sound: customSound } = useBranding();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [newIds, setNewIds] = useState(new Set());
@@ -53,6 +67,9 @@ export default function LiveBoard() {
   const lastUpdateRef = useRef(null);
   const containerRef = useRef(null);
   const audioOnRef = useRef(audioOn);
+
+  const customSoundRef = useRef(customSound);
+  useEffect(() => { customSoundRef.current = customSound; }, [customSound]);
 
   // Keep ref in sync so polling closure reads latest value
   useEffect(() => { audioOnRef.current = audioOn; }, [audioOn]);
@@ -79,7 +96,10 @@ export default function LiveBoard() {
           fireConfetti();
         }
         if (audioOnRef.current && newGuests[0]) {
-          speakWelcome(feed.event?.name || "the event", !!newGuests[0].vip);
+          // Prefer custom uploaded sound; fall back to browser TTS.
+          if (!playCustomSound(customSoundRef.current)) {
+            speakWelcome(feed.event?.name || "the event", !!newGuests[0].vip);
+          }
         }
         setTimeout(() => setNewIds(new Set()), 6000);
       }

@@ -2,17 +2,20 @@ import { createContext, useContext, useEffect, useState, useCallback, useMemo } 
 import axios from "axios";
 import { API } from "../lib/api";
 
-const BrandingContext = createContext({ bg: null, refresh: () => {}, setBg: () => {} });
+const BrandingContext = createContext({ bg: null, sound: null, refresh: () => {}, setBg: () => {}, setSound: () => {} });
 
 export function BrandingProvider({ children }) {
   const [bg, setBgState] = useState(null);
+  const [sound, setSoundState] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
       const { data } = await axios.get(`${API}/branding`);
       setBgState(data?.background_image_url || null);
+      setSoundState(data?.welcome_sound_url || null);
     } catch {
       setBgState(null);
+      setSoundState(null);
     }
   }, []);
 
@@ -30,7 +33,7 @@ export function BrandingProvider({ children }) {
     }
   }, [bg]);
 
-  const value = useMemo(() => ({ bg, refresh, setBg: setBgState }), [bg, refresh]);
+  const value = useMemo(() => ({ bg, sound, refresh, setBg: setBgState, setSound: setSoundState }), [bg, sound, refresh]);
   return <BrandingContext.Provider value={value}>{children}</BrandingContext.Provider>;
 }
 

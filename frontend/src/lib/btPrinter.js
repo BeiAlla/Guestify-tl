@@ -86,7 +86,7 @@ function txt(s) {
   return new TextEncoder().encode(s);
 }
 
-// Build ESC/POS bytes: guest name + table name (if any) + seat number — NO QR
+// Build ESC/POS bytes: guest name + (table OR seat — table preferred if present) — NO QR
 export function buildTicketBytes({ name = "", tableName = "", seatLabel = "" }) {
   const ESC = 0x1b, GS = 0x1d, LF = 0x0a;
   const INIT = new Uint8Array([ESC, 0x40]); // Initialize
@@ -98,23 +98,19 @@ export function buildTicketBytes({ name = "", tableName = "", seatLabel = "" }) 
   const BOLD_ON = new Uint8Array([ESC, 0x45, 0x01]);
   const BOLD_OFF = new Uint8Array([ESC, 0x45, 0x00]);
   const LINE = new Uint8Array([LF]);
-  const FEED_AND_CUT = new Uint8Array([LF, LF, LF, LF, GS, 0x56, 0x42, 0x00]); // partial cut
+  const FEED_AND_CUT = new Uint8Array([LF, LF, LF, LF, GS, 0x56, 0x42, 0x00]);
 
   const parts = [INIT, ALIGN_CENTER, LINE];
 
-  // Guest name — big & bold
   if (name) {
     parts.push(BIG_SIZE, BOLD_ON, txt(name.toUpperCase()), BOLD_OFF, NORMAL_SIZE, LINE, LINE);
   }
 
-  // Table name (if any)
+  // Table takes precedence. Only fall back to seat when there is no table.
   if (tableName) {
     parts.push(txt("TABLE"), LINE);
-    parts.push(BIG_SIZE, BOLD_ON, txt(tableName.toUpperCase()), BOLD_OFF, NORMAL_SIZE, LINE, LINE);
-  }
-
-  // Seat number — extra large so it's readable from a distance
-  if (seatLabel) {
+    parts.push(XL_SIZE, BOLD_ON, txt(tableName.toUpperCase()), BOLD_OFF, NORMAL_SIZE, LINE);
+  } else if (seatLabel) {
     parts.push(txt("SEAT"), LINE);
     parts.push(XL_SIZE, BOLD_ON, txt(seatLabel), BOLD_OFF, NORMAL_SIZE, LINE);
   }

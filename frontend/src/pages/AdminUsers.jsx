@@ -4,7 +4,8 @@ import { api, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useBranding } from "../context/BrandingContext";
 import ImageUploadField from "../components/ImageUploadField";
-import { Plus, Trash, X, ShieldCheck, User, PencilSimple, CalendarBlank, Image as ImageIcon } from "@phosphor-icons/react";
+import AudioUploadField from "../components/AudioUploadField";
+import { Plus, Trash, X, ShieldCheck, User, PencilSimple, CalendarBlank, Image as ImageIcon, MusicNotes } from "@phosphor-icons/react";
 
 export default function AdminUsers() {
   const { user: me } = useAuth();
@@ -294,20 +295,26 @@ export default function AdminUsers() {
 }
 
 function BrandingSection() {
-  const { bg, setBg } = useBranding();
-  const [draft, setDraft] = useState(bg || "");
+  const { bg, sound, setBg, setSound } = useBranding();
+  const [draftBg, setDraftBg] = useState(bg || "");
+  const [draftSound, setDraftSound] = useState(sound || "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
-  useEffect(() => { setDraft(bg || ""); }, [bg]);
+  useEffect(() => { setDraftBg(bg || ""); }, [bg]);
+  useEffect(() => { setDraftSound(sound || ""); }, [sound]);
 
   const save = async () => {
     setBusy(true);
     setMsg("");
     try {
-      const { data } = await api.put("/branding", { background_image_url: draft || null });
+      const { data } = await api.put("/branding", {
+        background_image_url: draftBg || null,
+        welcome_sound_url: draftSound || null,
+      });
       setBg(data.background_image_url || null);
-      setMsg(data.background_image_url ? "Background updated." : "Background removed.");
+      setSound(data.welcome_sound_url || null);
+      setMsg("Branding updated.");
     } catch (e) {
       setMsg(formatApiErrorDetail(e.response?.data?.detail) || e.message);
     } finally {
@@ -316,42 +323,51 @@ function BrandingSection() {
     }
   };
 
-  const dirty = (draft || "") !== (bg || "");
+  const dirty = (draftBg || "") !== (bg || "") || (draftSound || "") !== (sound || "");
 
   return (
     <div className="border-2 border-zinc-900 bg-white p-5 mb-6" data-testid="branding-section">
       <div className="flex items-center gap-2 mb-1">
         <ImageIcon size={18} weight="bold" />
-        <h2 className="font-heading text-xl font-bold">Site Background</h2>
+        <h2 className="font-heading text-xl font-bold">Site Branding</h2>
       </div>
       <p className="text-sm text-zinc-600 mb-4">
-        Upload a JPG / PNG to use as a subtle background on Login, Events list, and Event pages.
-        Leave empty for a plain background.
+        Upload a JPG / PNG for site-wide background, and an optional MP3 to play on Live Board when a guest checks in.
       </p>
-      <ImageUploadField
-        value={draft}
-        onChange={setDraft}
-        testid="branding-bg-upload"
-        hint="High-res landscape image works best. Max 2 MB."
-        maxMB={2}
-      />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <div className="text-xs uppercase tracking-widest text-zinc-700 font-bold mb-2 flex items-center gap-1">
+            <ImageIcon size={14} weight="bold" /> Background Image
+          </div>
+          <ImageUploadField
+            value={draftBg}
+            onChange={setDraftBg}
+            testid="branding-bg-upload"
+            hint="High-res landscape. Max 2 MB."
+            maxMB={2}
+          />
+        </div>
+        <div>
+          <div className="text-xs uppercase tracking-widest text-zinc-700 font-bold mb-2 flex items-center gap-1">
+            <MusicNotes size={14} weight="bold" /> Welcome Sound (Live Board)
+          </div>
+          <AudioUploadField
+            value={draftSound}
+            onChange={setDraftSound}
+            testid="branding-sound-upload"
+            hint="Short MP3/WAV — replaces the voice when a guest checks in."
+            maxKB={500}
+          />
+        </div>
+      </div>
       <div className="flex items-center gap-3 mt-4">
         <button
           onClick={save}
           disabled={!dirty || busy}
           className="btn-primary disabled:opacity-40"
           data-testid="branding-save-button">
-          {busy ? "Saving…" : dirty ? "Save Background" : "Saved"}
+          {busy ? "Saving…" : dirty ? "Save Branding" : "Saved"}
         </button>
-        {bg && (
-          <button
-            onClick={() => setDraft("")}
-            disabled={busy}
-            className="btn-secondary"
-            data-testid="branding-clear-button">
-            Clear
-          </button>
-        )}
         {msg && <span className="text-sm text-zinc-700">{msg}</span>}
       </div>
     </div>

@@ -126,19 +126,22 @@ def is_global_admin(user: dict) -> bool:
 # ---------- Branding (global site-wide background) ----------
 class BrandingIn(BaseModel):
     background_image_url: Optional[str] = None  # base64 data URL or http URL; "" clears it
+    welcome_sound_url: Optional[str] = None     # base64 data URL of audio; "" clears it
 
 
 @api_router.get("/branding")
 async def get_branding():
     """Public — used by all pages including login."""
     doc = await db.settings.find_one({"id": "branding"}, {"_id": 0})
-    return doc or {"id": "branding", "background_image_url": None}
+    return doc or {"id": "branding", "background_image_url": None, "welcome_sound_url": None}
 
 
 @api_router.put("/branding")
 async def set_branding(payload: BrandingIn, _admin: dict = Depends(require_admin)):
-    bg = payload.background_image_url
-    update = {"background_image_url": (bg or None)}
+    update = {
+        "background_image_url": (payload.background_image_url or None),
+        "welcome_sound_url": (payload.welcome_sound_url or None),
+    }
     await db.settings.update_one({"id": "branding"}, {"$set": update}, upsert=True)
     doc = await db.settings.find_one({"id": "branding"}, {"_id": 0})
     return doc

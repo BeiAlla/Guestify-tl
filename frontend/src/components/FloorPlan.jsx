@@ -76,8 +76,13 @@ export default function FloorPlan({ eventId, tables, guestsByTable, canEdit, onD
 
   const onPointerUp = (e) => {
     if (!dragRef.current) return;
-    setDirty((d) => new Set(d).add(dragRef.current.id));
+    const id = dragRef.current.id;
     dragRef.current = null;
+    setDirty((d) => {
+      const next = new Set(d);
+      next.add(id);
+      return next;
+    });
   };
 
   const saveAll = async () => {

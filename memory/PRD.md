@@ -45,10 +45,18 @@
    - **Attendance PDF**: 3 modes — combined / attended only / not_attended.
    - Backwards-compatible: legacy tables backfill `type="table"`.
 
+## Implemented (✅ as of 2026-05-17)
+- ✅ **3-Tier Per-Event RBAC**: Global admin / Event sub-admin / Event user (scanner). Permissions evaluated via `effective_role` per event.
+- ✅ **Floor Plan (drag & drop)** — `position_x` / `position_y` per table, persisted in MongoDB; FloorPlan.jsx component embedded in Seats Dashboard.
+- ✅ **Public Live Board** at `/events/:id/live` (frontend) → `GET /api/events/{id}/live` (public endpoint) — TV-friendly display with stats + recent check-ins, auto-refresh.
+- ✅ **Attendance PDF exports** — 3 modes (all / attended / not_attended) for admin & sub-admin via `GET /api/events/{id}/guests/export-attendance-pdf?status=...`.
+- ✅ **Welcome Hero animation** on EventMain with event photo fallback + minimized scanner button.
+
 ## Known Minor Issues (LOW priority)
 - Modals close on backdrop click + X button. No Escape-key handler yet — purely cosmetic UX nit.
+- `/app/backend/server.py` is >1300 lines — refactor into `/app/backend/routes/*` recommended before adding more business logic.
 
 ## Prioritized Backlog
-- **P1**: Send guest QR via email/WhatsApp on creation (revenue/conversion). Bulk import guests via CSV.
-- **P2**: Public RSVP link per event (guest self-confirm). Per-event branding (cover image upload). Real-time check-in feed.
-- **P3**: Escape-key + breadcrumb nav. Mobile-first scanner-only view for door staff. Export CSV of attendance.
+- **P1**: Send guest QR via Email (Resend/SendGrid) and/or WhatsApp (Twilio) on import — automated guest invitation flow.
+- **P2**: Public RSVP link per event (guest self-confirm). Per-event branding (cover image upload).
+- **P3**: Backend modular refactor (split server.py into routes/services/models). Escape-key + breadcrumb nav. Mobile-first scanner-only view for door staff. Export CSV of attendance.

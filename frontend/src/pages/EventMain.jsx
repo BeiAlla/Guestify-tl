@@ -94,7 +94,7 @@ export default function EventMain() {
                 {/* Centered welcome content */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
                   <div className="text-xs uppercase tracking-[0.4em] text-white/70 anim-fade-up delay-200">
-                    Selamat Datang di
+                    Welcome to
                   </div>
                   <h1
                     className="font-heading text-4xl md:text-6xl lg:text-7xl font-bold tracking-tight text-white mt-3 max-w-4xl leading-[1.05]"

@@ -131,6 +131,25 @@ export default function LiveBoard() {
             </div>
           </div>
           <div className="flex items-center gap-5">
+            {/* Organizer (EO) info — small logo + name */}
+            {(ev.organizer_name || ev.organizer_logo_url) && (
+              <div className="flex items-center gap-2 pr-2 border-r border-white/10" data-testid="organizer-display">
+                {ev.organizer_logo_url && (
+                  <img
+                    src={ev.organizer_logo_url}
+                    alt="organizer"
+                    className="w-8 h-8 object-contain bg-white/5 border border-white/10 p-1"
+                    onError={(e) => { e.currentTarget.style.display = "none"; }}
+                  />
+                )}
+                {ev.organizer_name && (
+                  <div className="leading-tight">
+                    <div className="text-[9px] uppercase tracking-[0.3em] text-zinc-500">Organized by</div>
+                    <div className="text-xs uppercase tracking-wider text-zinc-200 font-bold" data-testid="organizer-name">{ev.organizer_name}</div>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 bg-emerald-400 rounded-full anim-pulse-ring" />
               <span className="text-xs uppercase tracking-[0.4em] text-zinc-300">Live</span>
@@ -244,8 +263,8 @@ export default function LiveBoard() {
               )}
             </div>
 
-            <div className="border-t border-white/10 pt-3 mt-3 text-[9px] uppercase tracking-[0.3em] text-zinc-500 text-center">
-              Auto-updates · Guestify-TL Live
+            <div className="border-t border-white/10 pt-3 mt-3 text-[9px] uppercase tracking-[0.3em] text-zinc-500 text-center" data-testid="liveboard-watermark">
+              Powered by <span className="text-zinc-200 font-bold">guestify.tl</span>
             </div>
           </div>
         </div>

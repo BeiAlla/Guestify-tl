@@ -22,7 +22,7 @@ export default function EventsList() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", date: "", location: "", logo_url: "", description: "" });
+  const [form, setForm] = useState({ name: "", date: "", location: "", logo_url: "", description: "", organizer_name: "", organizer_logo_url: "" });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -47,7 +47,7 @@ export default function EventsList() {
     try {
       await api.post("/events", form);
       setOpen(false);
-      setForm({ name: "", date: "", location: "", logo_url: "", description: "" });
+      setForm({ name: "", date: "", location: "", logo_url: "", description: "", organizer_name: "", organizer_logo_url: "" });
       load();
     } catch (e) {
       setError(formatApiErrorDetail(e.response?.data?.detail));
@@ -180,10 +180,27 @@ export default function EventsList() {
               </div>
             </div>
             <div>
-              <label className="label-flat">Logo URL (optional)</label>
+              <label className="label-flat">Logo URL (background image)</label>
               <input className="input-flat" placeholder="https://…" value={form.logo_url}
                 onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
                 data-testid="event-logo-input" />
+              <div className="text-[10px] uppercase tracking-widest text-zinc-500 mt-1">Used as background on Live Board</div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="label-flat">Organizer (EO) Name</label>
+                <input className="input-flat" placeholder="e.g. PT Pesta Kreatif"
+                  value={form.organizer_name}
+                  onChange={(e) => setForm({ ...form, organizer_name: e.target.value })}
+                  data-testid="event-organizer-name-input" />
+              </div>
+              <div>
+                <label className="label-flat">Organizer Logo URL</label>
+                <input className="input-flat" placeholder="https://…"
+                  value={form.organizer_logo_url}
+                  onChange={(e) => setForm({ ...form, organizer_logo_url: e.target.value })}
+                  data-testid="event-organizer-logo-input" />
+              </div>
             </div>
             <div>
               <label className="label-flat">Description</label>

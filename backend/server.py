@@ -187,6 +187,8 @@ class EventIn(BaseModel):
     location: Optional[str] = None
     logo_url: Optional[str] = None
     description: Optional[str] = None
+    organizer_name: Optional[str] = None
+    organizer_logo_url: Optional[str] = None
 
 
 class PlanIn(BaseModel):
@@ -322,6 +324,8 @@ async def create_event(payload: EventIn, user: dict = Depends(require_admin)):
         "location": payload.location,
         "logo_url": payload.logo_url,
         "description": payload.description,
+        "organizer_name": payload.organizer_name,
+        "organizer_logo_url": payload.organizer_logo_url,
         "members": [],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -632,6 +636,8 @@ async def live_event_feed(event_id: str, since: Optional[str] = None,
             "id": ev["id"], "name": ev["name"],
             "date": ev.get("date"), "location": ev.get("location"),
             "logo_url": ev.get("logo_url"),
+            "organizer_name": ev.get("organizer_name"),
+            "organizer_logo_url": ev.get("organizer_logo_url"),
         },
         "stats": {"total": total, "checked_in": checked_in},
         "recent_check_ins": recent,

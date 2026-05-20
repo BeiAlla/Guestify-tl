@@ -4,7 +4,7 @@ import QRCode from "react-qr-code";
 import Layout from "../components/Layout";
 import { api, API, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { ArrowLeft, Plus, Trash, MagnifyingGlass, QrCode, X, DownloadSimple, PencilSimple, UploadSimple, FilePdf, FileZip, FileCsv, CheckCircle, WarningCircle, Lock } from "@phosphor-icons/react";
+import { ArrowLeft, Plus, Trash, MagnifyingGlass, QrCode, X, DownloadSimple, PencilSimple, UploadSimple, FilePdf, FileZip, FileCsv, CheckCircle, WarningCircle, Lock, Crown } from "@phosphor-icons/react";
 import { planAtLeast } from "../lib/plans";
 
 export default function GuestDatabase() {
@@ -14,7 +14,7 @@ export default function GuestDatabase() {
   const [guests, setGuests] = useState([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", contact: "", partner_name: "", has_partner: false });
+  const [form, setForm] = useState({ name: "", contact: "", partner_name: "", has_partner: false, vip: false });
   const [editingId, setEditingId] = useState(null);
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
@@ -59,6 +59,7 @@ export default function GuestDatabase() {
         name: form.name,
         contact: form.contact || null,
         partner_name: form.has_partner ? (form.partner_name || "Partner") : null,
+        vip: !!form.vip,
       };
       if (editingId) {
         await api.put(`/events/${id}/guests/${editingId}`, payload);
@@ -67,7 +68,7 @@ export default function GuestDatabase() {
       }
       setOpen(false);
       setEditingId(null);
-      setForm({ name: "", contact: "", partner_name: "", has_partner: false });
+      setForm({ name: "", contact: "", partner_name: "", has_partner: false, vip: false });
       load();
     } catch (e) {
       setError(formatApiErrorDetail(e.response?.data?.detail));
@@ -92,6 +93,7 @@ export default function GuestDatabase() {
       contact: g.contact || "",
       partner_name: g.partner_name || "",
       has_partner: g.partner_name !== null && g.partner_name !== undefined,
+      vip: !!g.vip,
     });
     setOpen(true);
   };
@@ -235,7 +237,7 @@ export default function GuestDatabase() {
                     <Lock size={14} weight="bold" /> Bulk tools — Luxury only
                   </div>
                 )}
-                <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "", partner_name: "", has_partner: false }); setOpen(true); }}
+                <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "", partner_name: "", has_partner: false, vip: false }); setOpen(true); }}
                   className="btn-primary flex items-center gap-2" data-testid="add-guest-button">
                   <Plus size={16} weight="bold" /> Add Guest
                 </button>
@@ -291,7 +293,13 @@ export default function GuestDatabase() {
                 <tr key={g.id} className="border-b border-zinc-100 hover:bg-zinc-50" data-testid={`guest-row-${g.id}`}>
                   <td className="px-4 py-3 font-medium">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span>{g.name}</span>
+                      {g.vip && (
+                        <span className="inline-flex items-center justify-center w-6 h-6 bg-amber-400 text-amber-950"
+                          title="VIP guest" data-testid={`vip-badge-${g.id}`}>
+                          <Crown size={14} weight="fill" />
+                        </span>
+                      )}
+                      <span className={g.vip ? "font-bold" : ""}>{g.name}</span>
                       {g.partner_name !== null && g.partner_name !== undefined && (
                         <span className="inline-flex items-center px-1.5 py-0.5 border border-purple-400 text-purple-700 bg-purple-50 text-[10px] font-bold uppercase tracking-widest"
                           title={`Partner: ${g.partner_name || "Partner"}`}
@@ -389,6 +397,21 @@ export default function GuestDatabase() {
                   </div>
                 </div>
               )}
+            </div>
+            <div className="border-2 border-amber-300 bg-amber-50/50 p-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={!!form.vip}
+                  onChange={(e) => setForm({ ...form, vip: e.target.checked })}
+                  className="w-4 h-4"
+                  data-testid="vip-checkbox" />
+                <span className="text-sm font-bold flex items-center gap-1.5">
+                  <Crown size={16} weight="fill" className="text-amber-500" />
+                  Mark as VIP Guest
+                </span>
+              </label>
+              <div className="text-xs text-zinc-600 mt-1 ml-6">
+                VIP guests get a golden glow, confetti animation, and crown icon on the Live Board.
+              </div>
             </div>
             <button type="submit" className="btn-primary w-full" data-testid="submit-guest">
               {editingId ? "Save" : "Add Guest"}

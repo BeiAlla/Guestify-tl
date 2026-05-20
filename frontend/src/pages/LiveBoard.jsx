@@ -2,15 +2,43 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { API } from "../lib/api";
 import axios from "axios";
+import confetti from "canvas-confetti";
 import {
   CheckCircle,
   CalendarBlank,
   MapPin,
   ArrowsOut,
   ArrowsIn,
+  Crown,
+  SpeakerHigh,
+  SpeakerSlash,
 } from "@phosphor-icons/react";
 
 const POLL_MS = 4000;
+
+// Speak guest name using browser SpeechSynthesis (English).
+function speakWelcome(guest) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return;
+  try {
+    window.speechSynthesis.cancel();
+    const prefix = guest.vip ? "VIP arrival! Welcome, " : "Welcome, ";
+    const u = new SpeechSynthesisUtterance(`${prefix}${guest.name}`);
+    u.lang = "en-US";
+    u.rate = 0.95;
+    u.pitch = guest.vip ? 1.15 : 1.0;
+    u.volume = 1;
+    window.speechSynthesis.speak(u);
+  } catch {
+    // ignore
+  }
+}
+
+function fireConfetti() {
+  const defaults = { spread: 70, ticks: 70, gravity: 0.9, decay: 0.94, startVelocity: 30 };
+  confetti({ ...defaults, particleCount: 80, origin: { x: 0.2, y: 0.7 }, colors: ["#facc15", "#fbbf24", "#fde047", "#ffffff"] });
+  confetti({ ...defaults, particleCount: 80, origin: { x: 0.8, y: 0.7 }, colors: ["#facc15", "#fbbf24", "#fde047", "#ffffff"] });
+  setTimeout(() => confetti({ ...defaults, particleCount: 60, origin: { x: 0.5, y: 0.4 }, colors: ["#facc15", "#fbbf24", "#fde047"] }), 350);
+}
 
 export default function LiveBoard() {
   const { id } = useParams();
@@ -18,9 +46,17 @@ export default function LiveBoard() {
   const [error, setError] = useState("");
   const [newIds, setNewIds] = useState(new Set());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [audioOn, setAudioOn] = useState(() => {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem("liveboard_audio") === "1";
+  });
   const prevIdsRef = useRef(new Set());
   const lastUpdateRef = useRef(null);
   const containerRef = useRef(null);
+  const audioOnRef = useRef(audioOn);
+
+  // Keep ref in sync so polling closure reads latest value
+  useEffect(() => { audioOnRef.current = audioOn; }, [audioOn]);
 
   const fetchFeed = useCallback(async () => {
     try {
@@ -29,23 +65,51 @@ export default function LiveBoard() {
         withCredentials: false,
       });
       setData(feed);
-      const ids = new Set((feed.recent_check_ins || []).map((g) => g.id));
+      const checkins = feed.recent_check_ins || [];
+      const ids = new Set(checkins.map((g) => g.id));
       const newSet = new Set();
       for (const i of ids) {
         if (!prevIdsRef.current.has(i)) newSet.add(i);
       }
       if (prevIdsRef.current.size > 0 && newSet.size > 0) {
         setNewIds(newSet);
+        // Effects for any new arrival: VIP gets confetti + special voice
+        const newGuests = checkins.filter((g) => newSet.has(g.id));
+        const hasVip = newGuests.some((g) => g.vip);
+        if (hasVip) {
+          fireConfetti();
+        }
+        if (audioOnRef.current && newGuests[0]) {
+          speakWelcome(newGuests[0]);
+        }
         setTimeout(() => setNewIds(new Set()), 6000);
       }
       prevIdsRef.current = ids;
-      if (feed.recent_check_ins?.[0]?.checked_in_at) {
-        lastUpdateRef.current = feed.recent_check_ins[0].checked_in_at;
+      if (checkins[0]?.checked_in_at) {
+        lastUpdateRef.current = checkins[0].checked_in_at;
       }
     } catch (e) {
       setError(e.response?.data?.detail || e.message);
     }
   }, [id]);
+
+  const toggleAudio = () => {
+    setAudioOn((v) => {
+      const next = !v;
+      if (typeof localStorage !== "undefined") localStorage.setItem("liveboard_audio", next ? "1" : "0");
+      if (next) {
+        // Test ping so the user knows audio is unlocked (browser requires user gesture).
+        try {
+          const u = new SpeechSynthesisUtterance("Audio enabled");
+          u.lang = "en-US";
+          window.speechSynthesis?.speak(u);
+        } catch { /* ignore */ }
+      } else {
+        window.speechSynthesis?.cancel();
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     fetchFeed();
@@ -155,6 +219,18 @@ export default function LiveBoard() {
               <span className="text-xs uppercase tracking-[0.4em] text-zinc-300">Live</span>
             </div>
             <button
+              onClick={toggleAudio}
+              title={audioOn ? "Mute welcome voice" : "Enable welcome voice"}
+              className={`px-3 py-2 border transition-colors flex items-center gap-2 text-xs uppercase tracking-widest ${
+                audioOn
+                  ? "border-emerald-400/60 bg-emerald-900/30 text-emerald-100"
+                  : "border-white/20 hover:border-white/60 bg-black/30 hover:bg-black/50"
+              }`}
+              data-testid="audio-toggle">
+              {audioOn ? <SpeakerHigh size={14} weight="bold" /> : <SpeakerSlash size={14} weight="bold" />}
+              <span className="hidden md:inline">{audioOn ? "Voice On" : "Voice Off"}</span>
+            </button>
+            <button
               onClick={toggleFullscreen}
               title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
               className="px-3 py-2 border border-white/20 hover:border-white/60 bg-black/30 hover:bg-black/50 transition-colors flex items-center gap-2 text-xs uppercase tracking-widest"
@@ -171,14 +247,27 @@ export default function LiveBoard() {
           <div className="lg:col-span-4 border-r border-white/10 p-10 lg:p-16 flex flex-col justify-center">
             {featured ? (
               <div key={featured.id} className="anim-fade-up">
-                <div className="text-xs uppercase tracking-[0.5em] text-emerald-300 mb-6 flex items-center gap-2">
-                  <CheckCircle size={14} weight="fill" /> Just Arrived
+                <div className={`text-xs uppercase tracking-[0.5em] mb-6 flex items-center gap-2 ${
+                  featured.vip ? "text-amber-300" : "text-emerald-300"
+                }`}>
+                  {featured.vip ? (
+                    <>
+                      <Crown size={14} weight="fill" /> VIP Arrival
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle size={14} weight="fill" /> Just Arrived
+                    </>
+                  )}
                 </div>
                 <h2
                   className="font-heading font-bold leading-[0.9] tracking-tight text-6xl md:text-8xl lg:text-9xl"
                   data-testid="featured-name">
                   Welcome,<br />
-                  <span className="text-emerald-300 drop-shadow-[0_2px_30px_rgba(110,231,183,0.35)]">{featured.name}</span>
+                  <span className={featured.vip
+                    ? "text-amber-300 drop-shadow-[0_0_40px_rgba(252,211,77,0.55)] anim-vip-glow"
+                    : "text-emerald-300 drop-shadow-[0_2px_30px_rgba(110,231,183,0.35)]"
+                  }>{featured.name}</span>
                 </h2>
                 {featured.partner_name !== null && featured.partner_name !== undefined && (
                   <div className="text-3xl md:text-4xl text-zinc-200 mt-6">
@@ -250,9 +339,14 @@ export default function LiveBoard() {
                       className={`px-2.5 py-1.5 border-l-2 transition-all duration-500 ${
                         newIds.has(g.id)
                           ? "border-emerald-300 bg-emerald-900/40"
+                          : g.vip
+                          ? "border-amber-400 bg-amber-900/20"
                           : "border-white/10 hover:border-white/40 bg-black/20"
                       }`}>
-                      <div className="font-medium text-sm truncate">{g.name}</div>
+                      <div className="font-medium text-sm truncate flex items-center gap-1">
+                        {g.vip && <Crown size={11} weight="fill" className="text-amber-300 flex-shrink-0" />}
+                        <span className={g.vip ? "text-amber-100 font-bold" : ""}>{g.name}</span>
+                      </div>
                       <div className="text-[10px] uppercase tracking-widest text-zinc-400 mt-0.5 truncate">
                         {g.table_name ? `${g.table_name}` : ""}
                         {g.seat_label ? ` · S${g.seat_label.replace(/^S/, "")}` : ""}

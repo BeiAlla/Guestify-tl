@@ -148,6 +148,13 @@ code {
 .delay-700 { animation-delay: 0.7s; }
 .delay-800 { animation-delay: 0.8s; }
 
+/* VIP glow animation for featured guest name */
+@keyframes vip-glow {
+  0%, 100% { text-shadow: 0 0 30px rgba(252, 211, 77, 0.5), 0 0 60px rgba(252, 211, 77, 0.25); }
+  50% { text-shadow: 0 0 50px rgba(252, 211, 77, 0.9), 0 0 100px rgba(252, 211, 77, 0.6), 0 0 140px rgba(252, 211, 77, 0.3); }
+}
+.anim-vip-glow { animation: vip-glow 1.8s ease-in-out infinite; }
+
 @layer base {
     [data-debug-wrapper="true"] { display: contents !important; }
 }

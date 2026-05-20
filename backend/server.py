@@ -210,6 +210,7 @@ class GuestIn(BaseModel):
     partner_name: Optional[str] = None
     table_id: Optional[str] = None
     seat_label: Optional[str] = None
+    vip: bool = False
 
 
 class GuestUpdate(BaseModel):
@@ -219,6 +220,7 @@ class GuestUpdate(BaseModel):
     status: Optional[str] = None  # invited | confirmed | checked_in
     table_id: Optional[str] = None
     seat_label: Optional[str] = None
+    vip: Optional[bool] = None
 
 
 class Guest(BaseModel):
@@ -231,6 +233,7 @@ class Guest(BaseModel):
     table_id: Optional[str] = None
     seat_label: Optional[str] = None
     qr_token: str
+    vip: bool = False
     checked_in_at: Optional[datetime] = None
     created_at: datetime
 
@@ -508,6 +511,7 @@ async def create_guest(event_id: str, payload: GuestIn, user: dict = Depends(get
         "status": "invited",
         "table_id": payload.table_id,
         "seat_label": payload.seat_label,
+        "vip": bool(payload.vip),
         "qr_token": uuid.uuid4().hex,
         "checked_in_at": None,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -611,7 +615,7 @@ async def live_event_feed(event_id: str, since: Optional[str] = None,
     cur = db.guests.find(
         query,
         {"_id": 0, "id": 1, "name": 1, "partner_name": 1, "seat_label": 1,
-         "table_id": 1, "checked_in_at": 1}
+         "table_id": 1, "vip": 1, "checked_in_at": 1}
     ).sort("checked_in_at", -1).limit(max(1, min(100, limit)))
     recent = await cur.to_list(limit)
 

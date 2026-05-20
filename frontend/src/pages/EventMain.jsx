@@ -4,9 +4,11 @@ import Layout from "../components/Layout";
 import TeamSection from "../components/TeamSection";
 import { api, formatApiErrorDetail } from "../lib/api";
 import { connectPrinter, disconnectPrinter, getPrinterStatus, isBluetoothSupported, printTicket } from "../lib/btPrinter";
+import PlanSelectionModal from "../components/PlanSelectionModal";
+import { planAtLeast, planName, PLANS } from "../lib/plans";
 import {
   QrCode, ArrowLeft, ArrowRight, CheckCircle, Users, Armchair,
-  CalendarBlank, MapPin, X, Camera, Printer, Bluetooth, BluetoothSlash, ShieldCheck
+  CalendarBlank, MapPin, X, Camera, Printer, Bluetooth, BluetoothSlash, ShieldCheck, Lock, PencilSimple
 } from "@phosphor-icons/react";
 
 export default function EventMain() {
@@ -16,6 +18,7 @@ export default function EventMain() {
   const [error, setError] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
   const [lastResult, setLastResult] = useState(null);
+  const [planModalOpen, setPlanModalOpen] = useState(false);
 
   const load = async () => {
     try {
@@ -34,6 +37,17 @@ export default function EventMain() {
 
   const effRole = event?.effective_role;
   const canManageMembers = effRole === "admin";
+  const isGlobalAdmin = effRole === "admin";
+  const plan = event?.plan || null;
+  const hasSeating = planAtLeast(plan, "premium");
+  const hasFullAccess = planAtLeast(plan, "luxury");
+
+  // Auto-open plan modal for admins on events without a plan
+  useEffect(() => {
+    if (event && isGlobalAdmin && !plan) {
+      setPlanModalOpen(true);
+    }
+  }, [event, isGlobalAdmin, plan]);
 
   return (
     <Layout>
@@ -129,7 +143,7 @@ export default function EventMain() {
                     )}
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase tracking-[0.3em] text-zinc-500 flex items-center gap-2">
+                    <div className="text-[10px] uppercase tracking-[0.3em] text-zinc-500 flex items-center gap-2 flex-wrap">
                       Event Console
                       {effRole && (
                         <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] uppercase tracking-wider font-bold ${
@@ -143,6 +157,23 @@ export default function EventMain() {
                           {effRole}
                         </span>
                       )}
+                      {plan && (
+                        <button
+                          onClick={() => isGlobalAdmin && setPlanModalOpen(true)}
+                          disabled={!isGlobalAdmin}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] uppercase tracking-wider font-bold border ${
+                            plan === "luxury"
+                              ? "border-amber-600 bg-amber-100 text-amber-900"
+                              : plan === "premium"
+                              ? "border-amber-500 bg-amber-50 text-amber-900"
+                              : "border-zinc-400 text-zinc-700"
+                          } ${isGlobalAdmin ? "hover:bg-zinc-900 hover:text-white hover:border-zinc-900 cursor-pointer" : "cursor-default opacity-90"}`}
+                          title={isGlobalAdmin ? "Click to change plan" : "Plan"}
+                          data-testid="event-plan-badge">
+                          <span>★ {planName(plan)}</span>
+                          {isGlobalAdmin && <PencilSimple size={10} weight="bold" />}
+                        </button>
+                      )}
                     </div>
                     {event.description ? (
                       <div className="text-sm text-zinc-700 max-w-xl line-clamp-1">{event.description}</div>
@@ -152,16 +183,18 @@ export default function EventMain() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <a
-                    href={`/events/${id}/live`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-secondary flex items-center justify-center gap-2 whitespace-nowrap"
-                    data-testid="open-live-board-link"
-                  >
-                    <span className="w-2 h-2 bg-emerald-500 rounded-full anim-pulse-ring" />
-                    Live Board
-                  </a>
+                  {hasFullAccess && (
+                    <a
+                      href={`/events/${id}/live`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-secondary flex items-center justify-center gap-2 whitespace-nowrap"
+                      data-testid="open-live-board-link"
+                    >
+                      <span className="w-2 h-2 bg-emerald-500 rounded-full anim-pulse-ring" />
+                      Live Board
+                    </a>
+                  )}
                   <button
                     onClick={() => { setLastResult(null); setScanOpen(true); }}
                     className="bg-zinc-950 text-white hover:bg-zinc-800 px-5 py-2.5 rounded-none transition-colors flex items-center justify-center gap-2 uppercase tracking-wide font-bold text-sm whitespace-nowrap"
@@ -184,22 +217,33 @@ export default function EventMain() {
               </div>
             )}
 
-            {/* Event Team */}
-            <TeamSection eventId={id} canManage={canManageMembers} />
+            {/* Event Team (luxury only) */}
+            {hasFullAccess && <TeamSection eventId={id} canManage={canManageMembers} />}
 
             {/* Nav cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Link to={`/events/${id}/seats`}
-                className="card-flat p-8 group hover:-translate-y-1 hover:border-zinc-900 hover:shadow-[6px_6px_0_0_#18181b] transition-all anim-fade-up delay-600"
-                data-testid="nav-seats-link">
-                <Armchair size={32} weight="bold" />
-                <div className="text-xs uppercase tracking-widest text-zinc-500 mt-4">Page 2</div>
-                <h3 className="font-heading text-2xl font-bold mt-1">Seat Dashboard</h3>
-                <p className="text-zinc-600 text-sm mt-2">Visual seat grid, tables with capacity, and a list view of seat assignments.</p>
-                <div className="text-sm font-bold uppercase tracking-wider mt-6 inline-flex items-center gap-1 group-hover:gap-2 transition-all">
-                  Open <ArrowRight size={14} weight="bold" />
-                </div>
-              </Link>
+              {hasSeating ? (
+                <Link to={`/events/${id}/seats`}
+                  className="card-flat p-8 group hover:-translate-y-1 hover:border-zinc-900 hover:shadow-[6px_6px_0_0_#18181b] transition-all anim-fade-up delay-600"
+                  data-testid="nav-seats-link">
+                  <Armchair size={32} weight="bold" />
+                  <div className="text-xs uppercase tracking-widest text-zinc-500 mt-4">Page 2</div>
+                  <h3 className="font-heading text-2xl font-bold mt-1">Seat Dashboard</h3>
+                  <p className="text-zinc-600 text-sm mt-2">Visual seat grid, tables with capacity, and a list view of seat assignments.</p>
+                  <div className="text-sm font-bold uppercase tracking-wider mt-6 inline-flex items-center gap-1 group-hover:gap-2 transition-all">
+                    Open <ArrowRight size={14} weight="bold" />
+                  </div>
+                </Link>
+              ) : (
+                <LockedCard
+                  icon={<Armchair size={32} weight="bold" />}
+                  title="Seat Dashboard"
+                  desc="Tables, seat assignment, and drag-and-drop floor plan."
+                  requiredPlan="Premium"
+                  onUpgrade={isGlobalAdmin ? () => setPlanModalOpen(true) : null}
+                  testid="locked-seats-card"
+                />
+              )}
               <Link to={`/events/${id}/guests`}
                 className="card-flat p-8 group hover:-translate-y-1 hover:border-zinc-900 hover:shadow-[6px_6px_0_0_#18181b] transition-all anim-fade-up delay-700"
                 data-testid="nav-guests-link">
@@ -224,7 +268,43 @@ export default function EventMain() {
           lastResult={lastResult}
         />
       )}
+      {planModalOpen && event && (
+        <PlanSelectionModal
+          event={event}
+          allowClose={!!event.plan}
+          onClose={() => setPlanModalOpen(false)}
+          onChosen={(updated) => { setEvent(updated); setPlanModalOpen(false); }}
+        />
+      )}
     </Layout>
+  );
+}
+
+function LockedCard({ icon, title, desc, requiredPlan, onUpgrade, testid }) {
+  return (
+    <div
+      className="p-8 border-2 border-dashed border-zinc-300 bg-zinc-50 relative anim-fade-up delay-600"
+      data-testid={testid}>
+      <div className="text-zinc-400">{icon}</div>
+      <div className="absolute top-3 right-3 inline-flex items-center gap-1 text-[10px] uppercase tracking-widest font-bold border border-amber-500 bg-amber-50 text-amber-900 px-2 py-0.5">
+        <Lock size={10} weight="bold" /> {requiredPlan}
+      </div>
+      <div className="text-xs uppercase tracking-widest text-zinc-400 mt-4">Locked</div>
+      <h3 className="font-heading text-2xl font-bold mt-1 text-zinc-500">{title}</h3>
+      <p className="text-zinc-500 text-sm mt-2">{desc}</p>
+      {onUpgrade ? (
+        <button
+          onClick={onUpgrade}
+          className="mt-6 inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-zinc-900 hover:text-amber-700"
+          data-testid={`${testid}-upgrade`}>
+          Upgrade plan <ArrowRight size={14} weight="bold" />
+        </button>
+      ) : (
+        <div className="mt-6 text-xs uppercase tracking-wider text-zinc-500">
+          Contact admin to upgrade
+        </div>
+      )}
+    </div>
   );
 }
 

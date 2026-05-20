@@ -184,12 +184,17 @@ class EventIn(BaseModel):
     description: Optional[str] = None
 
 
+class PlanIn(BaseModel):
+    plan: str  # "standard" | "premium" | "luxury"
+
+
 class Event(EventIn):
     id: str
     owner_id: str
     created_at: datetime
     members: List[dict] = Field(default_factory=list)
     effective_role: Optional[str] = None  # computed: admin | subadmin | user | None
+    plan: Optional[str] = None  # None | "standard" | "premium" | "luxury"
 
 
 class GuestIn(BaseModel):
@@ -378,10 +383,44 @@ async def _assert_event_exists(event_id: str, user: Optional[dict] = None,
     return await _get_event_with_access(event_id, user, min_role=min_role)
 
 
+# ---------- Plan gating ----------
+VALID_PLANS = {"standard", "premium", "luxury"}
+# Feature -> minimum plan tier
+PLAN_TIERS = {"standard": 1, "premium": 2, "luxury": 3}
+
+
+async def _assert_plan_at_least(event_id: str, required: str):
+    """Raise 403 if event plan is below the required tier."""
+    ev = await db.events.find_one({"id": event_id}, {"_id": 0, "plan": 1})
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+    plan = ev.get("plan")
+    if not plan:
+        raise HTTPException(status_code=403, detail="Event has no plan assigned. Ask an admin to assign one.")
+    if PLAN_TIERS.get(plan, 0) < PLAN_TIERS.get(required, 0):
+        raise HTTPException(
+            status_code=403,
+            detail=f"This feature requires the '{required}' plan or higher (current: '{plan}').",
+        )
+
+
+@api_router.put("/events/{event_id}/plan", response_model=Event)
+async def set_event_plan(event_id: str, payload: PlanIn, user: dict = Depends(require_admin)):
+    if payload.plan not in VALID_PLANS:
+        raise HTTPException(status_code=400, detail="Invalid plan. Must be standard, premium, or luxury.")
+    res = await db.events.update_one({"id": event_id}, {"$set": {"plan": payload.plan}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Event not found")
+    ev = await db.events.find_one({"id": event_id}, {"_id": 0})
+    ev["effective_role"] = "admin"
+    return ev
+
+
 # ---------- Tables ----------
 @api_router.post("/events/{event_id}/tables", response_model=Table)
 async def create_table(event_id: str, payload: TableIn, user: dict = Depends(get_current_user)):
     await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "premium")
     if payload.type not in ("table", "row", "open"):
         raise HTTPException(status_code=400, detail="Invalid section type")
     t_id = str(uuid.uuid4())
@@ -404,6 +443,7 @@ async def create_table(event_id: str, payload: TableIn, user: dict = Depends(get
 async def update_table_position(event_id: str, table_id: str, payload: TablePositionIn,
                                   user: dict = Depends(get_current_user)):
     await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "premium")
     res = await db.tables.update_one(
         {"id": table_id, "event_id": event_id},
         {"$set": {"position_x": payload.position_x, "position_y": payload.position_y}}
@@ -430,6 +470,7 @@ async def list_tables(event_id: str, user: dict = Depends(get_current_user)):
 @api_router.delete("/events/{event_id}/tables/{table_id}")
 async def delete_table(event_id: str, table_id: str, user: dict = Depends(get_current_user)):
     await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "premium")
     res = await db.tables.delete_one({"id": table_id, "event_id": event_id})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Table not found")
@@ -445,6 +486,9 @@ async def delete_table(event_id: str, table_id: str, user: dict = Depends(get_cu
 @api_router.post("/events/{event_id}/guests", response_model=Guest)
 async def create_guest(event_id: str, payload: GuestIn, user: dict = Depends(get_current_user)):
     await _assert_event_exists(event_id, user, require_subadmin=True)
+    # Seat assignment at creation requires premium+
+    if payload.table_id or payload.seat_label:
+        await _assert_plan_at_least(event_id, "premium")
     g_id = str(uuid.uuid4())
     doc = {
         "id": g_id,
@@ -486,6 +530,9 @@ async def update_guest(event_id: str, guest_id: str, payload: GuestUpdate,
         raise HTTPException(status_code=400, detail="Invalid status")
     if "status" in update and update["status"] == "checked_in":
         update["checked_in_at"] = datetime.now(timezone.utc).isoformat()
+    # Seat/table assignment requires premium+ plan
+    if ("table_id" in update or "seat_label" in update):
+        await _assert_plan_at_least(event_id, "premium")
     res = await db.guests.update_one({"id": guest_id, "event_id": event_id}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Guest not found")
@@ -545,6 +592,9 @@ async def live_event_feed(event_id: str, since: Optional[str] = None,
     ev = await db.events.find_one({"id": event_id}, {"_id": 0})
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
+    # Live board is a luxury feature
+    if PLAN_TIERS.get(ev.get("plan") or "", 0) < PLAN_TIERS["luxury"]:
+        raise HTTPException(status_code=403, detail="Live board requires the 'luxury' plan.")
     # Recent check-ins
     query = {"event_id": event_id, "status": "checked_in"}
     if since:
@@ -642,6 +692,7 @@ def _parse_import_file(content: bytes, filename: str):
 @api_router.get("/events/{event_id}/guests/import-template")
 async def import_template(event_id: str, user: dict = Depends(get_current_user)):
     await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "luxury")
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(IMPORT_COLUMNS)
@@ -662,6 +713,7 @@ async def import_guests(
     user: dict = Depends(get_current_user),
 ):
     await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "luxury")
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Empty file")
@@ -793,6 +845,7 @@ def _qr_png_bytes(token: str, size: int = 10) -> bytes:
 async def export_qr_zip(event_id: str, ids: Optional[str] = None,
                          user: dict = Depends(get_current_user)):
     ev = await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "luxury")
     guests, table_name_by_id = await _fetch_guests_for_export(event_id, ids)
 
     buf = io.BytesIO()
@@ -883,6 +936,7 @@ async def export_qr_cards_pdf(event_id: str, ids: Optional[str] = None,
                                user: dict = Depends(get_current_user)):
     """Premium card layout: 1 guest per A4 page, big QR + name + event branding."""
     ev = await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "luxury")
     guests, table_name_by_id = await _fetch_guests_for_export(event_id, ids)
 
     buf = io.BytesIO()
@@ -1024,6 +1078,7 @@ async def export_qr_whatsapp_zip(event_id: str, ids: Optional[str] = None,
                                   user: dict = Depends(get_current_user)):
     """1080x1080 PNG cards ready to send on WhatsApp, ZIPped."""
     ev = await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "luxury")
     guests, table_name_by_id = await _fetch_guests_for_export(event_id, ids)
     event_sub = " · ".join(filter(None, [ev.get("date"), ev.get("location")]))
 
@@ -1056,6 +1111,7 @@ async def export_attendance_pdf(event_id: str, mode: str = "combined",
     if mode not in ("combined", "attended", "not_attended"):
         raise HTTPException(status_code=400, detail="Invalid mode")
     ev = await _assert_event_exists(event_id, user, require_subadmin=True)
+    await _assert_plan_at_least(event_id, "luxury")
     guests = await db.guests.find({"event_id": event_id}, {"_id": 0}).sort("name", 1).to_list(10000)
     tables = await db.tables.find({"event_id": event_id}, {"_id": 0}).to_list(1000)
     table_by_id = {t["id"]: t["name"] for t in tables}
@@ -1294,6 +1350,8 @@ async def add_event_member(event_id: str, payload: MemberIn,
     ev = await db.events.find_one({"id": event_id})
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
+    if PLAN_TIERS.get(ev.get("plan") or "", 0) < PLAN_TIERS["luxury"]:
+        raise HTTPException(status_code=403, detail="Team members require the 'luxury' plan.")
     target = await db.users.find_one({"id": payload.user_id})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")

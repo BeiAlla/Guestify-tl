@@ -4,7 +4,8 @@ import QRCode from "react-qr-code";
 import Layout from "../components/Layout";
 import { api, API, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { ArrowLeft, Plus, Trash, MagnifyingGlass, QrCode, X, DownloadSimple, PencilSimple, UploadSimple, FilePdf, FileZip, FileCsv, CheckCircle, WarningCircle } from "@phosphor-icons/react";
+import { ArrowLeft, Plus, Trash, MagnifyingGlass, QrCode, X, DownloadSimple, PencilSimple, UploadSimple, FilePdf, FileZip, FileCsv, CheckCircle, WarningCircle, Lock } from "@phosphor-icons/react";
+import { planAtLeast } from "../lib/plans";
 
 export default function GuestDatabase() {
   const { id } = useParams();
@@ -22,6 +23,7 @@ export default function GuestDatabase() {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const isAdmin = event?.effective_role === "admin" || event?.effective_role === "subadmin" || globalAdmin;
+  const hasLuxury = planAtLeast(event?.plan, "luxury");
 
   const load = async () => {
     try {
@@ -126,10 +128,12 @@ export default function GuestDatabase() {
           <div className="flex flex-wrap gap-3">
             {isAdmin && (
               <>
-                <button onClick={() => setImportOpen(true)}
-                  className="btn-secondary flex items-center gap-2" data-testid="import-guests-button">
-                  <UploadSimple size={16} weight="bold" /> Import
-                </button>
+                {hasLuxury ? (
+                  <>
+                    <button onClick={() => setImportOpen(true)}
+                      className="btn-secondary flex items-center gap-2" data-testid="import-guests-button">
+                      <UploadSimple size={16} weight="bold" /> Import
+                    </button>
                 <div className="relative">
                   <button onClick={() => setExportMenuOpen((o) => !o)}
                     className="btn-secondary flex items-center gap-2" data-testid="export-qr-button"
@@ -224,6 +228,13 @@ export default function GuestDatabase() {
                     </>
                   )}
                 </div>
+                  </>
+                ) : (
+                  <div className="inline-flex items-center gap-2 px-3 py-2 border border-zinc-300 text-zinc-500 bg-zinc-50 text-xs uppercase tracking-widest"
+                    title="Bulk import/export require Luxury plan" data-testid="bulk-tools-locked">
+                    <Lock size={14} weight="bold" /> Bulk tools — Luxury only
+                  </div>
+                )}
                 <button onClick={() => { setEditingId(null); setForm({ name: "", contact: "", partner_name: "", has_partner: false }); setOpen(true); }}
                   className="btn-primary flex items-center gap-2" data-testid="add-guest-button">
                   <Plus size={16} weight="bold" /> Add Guest

@@ -9,6 +9,7 @@ import EventMain from "@/pages/EventMain";
 import SeatsDashboard from "@/pages/SeatsDashboard";
 import GuestDatabase from "@/pages/GuestDatabase";
 import AdminUsers from "@/pages/AdminUsers";
+import LiveBoard from "@/pages/LiveBoard";
 import { Toaster } from "@/components/ui/sonner";
 
 function App() {
@@ -24,6 +25,7 @@ function App() {
             <Route path="/events/:id/seats" element={<ProtectedRoute><SeatsDashboard /></ProtectedRoute>} />
             <Route path="/events/:id/guests" element={<ProtectedRoute><GuestDatabase /></ProtectedRoute>} />
             <Route path="/admin/users" element={<AdminRoute><AdminUsers /></AdminRoute>} />
+            <Route path="/events/:id/live" element={<LiveBoard />} />
             <Route path="/" element={<Navigate to="/events" replace />} />
             <Route path="*" element={<Navigate to="/events" replace />} />
           </Routes>

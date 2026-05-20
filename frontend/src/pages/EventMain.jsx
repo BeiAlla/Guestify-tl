@@ -151,14 +151,26 @@ export default function EventMain() {
                     )}
                   </div>
                 </div>
-                <button
-                  onClick={() => { setLastResult(null); setScanOpen(true); }}
-                  className="bg-zinc-950 text-white hover:bg-zinc-800 px-5 py-2.5 rounded-none transition-colors flex items-center justify-center gap-2 uppercase tracking-wide font-bold text-sm whitespace-nowrap"
-                  data-testid="open-scanner-button"
-                >
-                  <QrCode size={18} weight="bold" />
-                  <span>Scan QR</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`/events/${id}/live`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary flex items-center justify-center gap-2 whitespace-nowrap"
+                    data-testid="open-live-board-link"
+                  >
+                    <span className="w-2 h-2 bg-emerald-500 rounded-full anim-pulse-ring" />
+                    Live Board
+                  </a>
+                  <button
+                    onClick={() => { setLastResult(null); setScanOpen(true); }}
+                    className="bg-zinc-950 text-white hover:bg-zinc-800 px-5 py-2.5 rounded-none transition-colors flex items-center justify-center gap-2 uppercase tracking-wide font-bold text-sm whitespace-nowrap"
+                    data-testid="open-scanner-button"
+                  >
+                    <QrCode size={18} weight="bold" />
+                    <span>Scan QR</span>
+                  </button>
+                </div>
               </div>
             </div>
 

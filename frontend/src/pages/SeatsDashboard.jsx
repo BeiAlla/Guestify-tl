@@ -5,8 +5,9 @@ import { api, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import {
   ArrowLeft, Plus, Trash, Armchair, GridFour, Table as TableIcon, List,
-  X, Buildings, FilmStrip, Tag
+  X, Buildings, FilmStrip, Tag, MapTrifold
 } from "@phosphor-icons/react";
+import FloorPlan from "../components/FloorPlan";
 
 const TYPE_TABLE = "table";
 const TYPE_ROW = "row";
@@ -196,6 +197,11 @@ export default function SeatsDashboard() {
                 <RoundView tables={tableSections} guestsByAssignment={guestsByAssignment}
                   onSeatClick={handleSeatClick} onUnassign={unassign}
                   onDeleteTable={removeTable} canDeleteTable={isAdmin} />
+              ) : view === "floor" ? (
+                <FloorPlan eventId={id} tables={tableSections}
+                  guestsByTable={guestsByTable} canEdit={isAdmin}
+                  onDeleteTable={removeTable}
+                  onSeatClick={handleSeatClick} />
               ) : (
                 <ListView tables={tableSections} guests={guests} onUnassign={unassign} />
               )}
@@ -418,6 +424,7 @@ function ViewToggle({ view, setView }) {
   const items = [
     { key: "grid", label: "Grid", Icon: GridFour },
     { key: "round", label: "Round", Icon: TableIcon },
+    { key: "floor", label: "Floor", Icon: MapTrifold },
     { key: "list", label: "List", Icon: List },
   ];
   return (

@@ -223,6 +223,13 @@ class TableIn(BaseModel):
     capacity: int = 8
     type: str = "table"   # "table" | "row" | "open"
     rows: int = 1         # used when type == "row"
+    position_x: Optional[float] = None
+    position_y: Optional[float] = None
+
+
+class TablePositionIn(BaseModel):
+    position_x: float
+    position_y: float
 
 
 class Table(TableIn):
@@ -361,11 +368,26 @@ async def create_table(event_id: str, payload: TableIn, user: dict = Depends(get
         "capacity": max(1, payload.capacity),
         "type": payload.type,
         "rows": max(1, payload.rows) if payload.type == "row" else 1,
+        "position_x": payload.position_x,
+        "position_y": payload.position_y,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.tables.insert_one(doc)
     doc.pop("_id", None)
     return doc
+
+
+@api_router.put("/events/{event_id}/tables/{table_id}/position")
+async def update_table_position(event_id: str, table_id: str, payload: TablePositionIn,
+                                  user: dict = Depends(get_current_user)):
+    await _assert_event_exists(event_id, user, require_subadmin=True)
+    res = await db.tables.update_one(
+        {"id": table_id, "event_id": event_id},
+        {"$set": {"position_x": payload.position_x, "position_y": payload.position_y}}
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Table not found")
+    return {"ok": True}
 
 
 @api_router.get("/events/{event_id}/tables", response_model=List[Table])
@@ -377,6 +399,8 @@ async def list_tables(event_id: str, user: dict = Depends(get_current_user)):
     for d in docs:
         d.setdefault("type", "table")
         d.setdefault("rows", 1)
+        d.setdefault("position_x", None)
+        d.setdefault("position_y", None)
     return docs
 
 
@@ -485,6 +509,57 @@ async def event_stats(event_id: str, user: dict = Depends(get_current_user)):
         "total": total, "checked_in": checked_in,
         "confirmed": confirmed, "invited": invited, "tables": tables,
     }
+
+
+# ---------- Public live arrival board ----------
+@api_router.get("/events/{event_id}/live")
+async def live_event_feed(event_id: str, since: Optional[str] = None,
+                           limit: int = 30):
+    """Public endpoint (no auth). Returns event meta + most recent check-ins
+    so the live arrival board can be displayed on a TV at the door.
+    URL acts as a share token (UUID); anyone with the link can view.
+    """
+    ev = await db.events.find_one({"id": event_id}, {"_id": 0})
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event not found")
+    # Recent check-ins
+    query = {"event_id": event_id, "status": "checked_in"}
+    if since:
+        query["checked_in_at"] = {"$gt": since}
+    cur = db.guests.find(
+        query,
+        {"_id": 0, "id": 1, "name": 1, "partner_name": 1, "seat_label": 1,
+         "table_id": 1, "checked_in_at": 1}
+    ).sort("checked_in_at", -1).limit(max(1, min(100, limit)))
+    recent = await cur.to_list(limit)
+
+    # Table names
+    table_ids = list({g.get("table_id") for g in recent if g.get("table_id")})
+    table_name_by_id = {}
+    if table_ids:
+        tdocs = await db.tables.find(
+            {"id": {"$in": table_ids}}, {"_id": 0, "id": 1, "name": 1}
+        ).to_list(1000)
+        table_name_by_id = {t["id"]: t["name"] for t in tdocs}
+    for g in recent:
+        g["table_name"] = table_name_by_id.get(g.get("table_id"))
+
+    # Stats
+    total = await db.guests.count_documents({"event_id": event_id})
+    checked_in = await db.guests.count_documents(
+        {"event_id": event_id, "status": "checked_in"}
+    )
+    return {
+        "event": {
+            "id": ev["id"], "name": ev["name"],
+            "date": ev.get("date"), "location": ev.get("location"),
+            "logo_url": ev.get("logo_url"),
+        },
+        "stats": {"total": total, "checked_in": checked_in},
+        "recent_check_ins": recent,
+    }
+
+
 
 
 # ---------- Import / Export ----------

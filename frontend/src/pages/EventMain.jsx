@@ -88,10 +88,10 @@ export default function EventMain() {
                     aria-label={event.name}
                   >
                     {event.name.split(" ").map((word, wi) => (
-                      <span key={wi} className="inline-block mr-3">
+                      <span key={`${wi}-${word}`} className="inline-block mr-3">
                         {word.split("").map((ch, ci) => (
                           <span
-                            key={ci}
+                            key={`${wi}-${ci}-${ch}`}
                             className="anim-letter"
                             style={{ animationDelay: `${0.35 + (wi * 0.05) + ci * 0.035}s` }}
                           >

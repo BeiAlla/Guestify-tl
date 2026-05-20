@@ -524,7 +524,7 @@ function ImportGuestsModal({ eventId, onClose, onDone }) {
                 </div>
                 <ul className="divide-y divide-zinc-100 text-sm">
                   {result.errors.map((e, i) => (
-                    <li key={i} className="px-3 py-2">
+                    <li key={`${e.row}-${i}`} className="px-3 py-2">
                       <span className="text-zinc-500">Row {e.row}:</span> {e.error}
                     </li>
                   ))}

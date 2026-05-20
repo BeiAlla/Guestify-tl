@@ -50,7 +50,10 @@ export async function connectPrinter() {
         }
       }
       if (writeChar) break;
-    } catch {}
+    } catch (err) {
+      // Some services may not allow characteristic enumeration — skip and try the next one.
+      console.warn("BT printer: skipping service", svc?.uuid, err?.message);
+    }
   }
   if (!writeChar) {
     throw new Error("No writable characteristic found on this device. Make sure it's a thermal ESC/POS printer.");
@@ -61,7 +64,9 @@ export async function connectPrinter() {
 }
 
 export function disconnectPrinter() {
-  try { state.device?.gatt?.disconnect(); } catch {}
+  try { state.device?.gatt?.disconnect(); } catch (err) {
+    console.warn("BT printer: disconnect failed", err?.message);
+  }
   state.characteristic = null;
 }
 

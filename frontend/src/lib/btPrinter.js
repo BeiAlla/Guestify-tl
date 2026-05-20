@@ -81,45 +81,37 @@ function txt(s) {
   return new TextEncoder().encode(s);
 }
 
-// Build ESC/POS bytes: QR code + seat number
-export function buildQrTicketBytes(qrData, seatLabel = "", title = "") {
+// Build ESC/POS bytes: guest name + table name (if any) + seat number — NO QR
+export function buildTicketBytes({ name = "", tableName = "", seatLabel = "" }) {
   const ESC = 0x1b, GS = 0x1d, LF = 0x0a;
   const INIT = new Uint8Array([ESC, 0x40]); // Initialize
   const ALIGN_CENTER = new Uint8Array([ESC, 0x61, 0x01]);
   const ALIGN_LEFT = new Uint8Array([ESC, 0x61, 0x00]);
   const BIG_SIZE = new Uint8Array([GS, 0x21, 0x11]); // double w & h
+  const XL_SIZE = new Uint8Array([GS, 0x21, 0x33]); // 4x w & h (biggest)
   const NORMAL_SIZE = new Uint8Array([GS, 0x21, 0x00]);
   const BOLD_ON = new Uint8Array([ESC, 0x45, 0x01]);
   const BOLD_OFF = new Uint8Array([ESC, 0x45, 0x00]);
   const LINE = new Uint8Array([LF]);
   const FEED_AND_CUT = new Uint8Array([LF, LF, LF, LF, GS, 0x56, 0x42, 0x00]); // partial cut
 
-  // QR setup commands
-  // Model
-  const QR_MODEL = new Uint8Array([GS, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00]);
-  // Module size (8 dots — large)
-  const QR_SIZE = new Uint8Array([GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, 0x08]);
-  // Error correction level M
-  const QR_ERR = new Uint8Array([GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31]);
-  // Store data
-  const dataBytes = txt(qrData);
-  const storeLen = dataBytes.length + 3;
-  const pL = storeLen & 0xff;
-  const pH = (storeLen >> 8) & 0xff;
-  const QR_STORE_HEADER = new Uint8Array([GS, 0x28, 0x6b, pL, pH, 0x31, 0x50, 0x30]);
-  // Print
-  const QR_PRINT = new Uint8Array([GS, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30]);
+  const parts = [INIT, ALIGN_CENTER, LINE];
 
-  const parts = [INIT, ALIGN_CENTER];
-
-  if (title) {
-    parts.push(BOLD_ON, txt(title.toUpperCase()), BOLD_OFF, LINE, LINE);
+  // Guest name — big & bold
+  if (name) {
+    parts.push(BIG_SIZE, BOLD_ON, txt(name.toUpperCase()), BOLD_OFF, NORMAL_SIZE, LINE, LINE);
   }
 
-  parts.push(QR_MODEL, QR_SIZE, QR_ERR, QR_STORE_HEADER, dataBytes, QR_PRINT, LINE);
+  // Table name (if any)
+  if (tableName) {
+    parts.push(txt("TABLE"), LINE);
+    parts.push(BIG_SIZE, BOLD_ON, txt(tableName.toUpperCase()), BOLD_OFF, NORMAL_SIZE, LINE, LINE);
+  }
 
+  // Seat number — extra large so it's readable from a distance
   if (seatLabel) {
-    parts.push(BIG_SIZE, BOLD_ON, txt(`SEAT ${seatLabel}`), BOLD_OFF, NORMAL_SIZE, LINE);
+    parts.push(txt("SEAT"), LINE);
+    parts.push(XL_SIZE, BOLD_ON, txt(seatLabel), BOLD_OFF, NORMAL_SIZE, LINE);
   }
 
   parts.push(ALIGN_LEFT, FEED_AND_CUT);
@@ -145,7 +137,7 @@ async function writeBytes(bytes) {
   }
 }
 
-export async function printQrTicket({ qrData, seatLabel, title }) {
-  const bytes = buildQrTicketBytes(qrData, seatLabel, title);
+export async function printTicket({ name, tableName, seatLabel }) {
+  const bytes = buildTicketBytes({ name, tableName, seatLabel });
   await writeBytes(bytes);
 }

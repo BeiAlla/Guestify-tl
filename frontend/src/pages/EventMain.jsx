@@ -3,7 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import Layout from "../components/Layout";
 import TeamSection from "../components/TeamSection";
 import { api, formatApiErrorDetail } from "../lib/api";
-import { connectPrinter, disconnectPrinter, getPrinterStatus, isBluetoothSupported, printQrTicket } from "../lib/btPrinter";
+import { connectPrinter, disconnectPrinter, getPrinterStatus, isBluetoothSupported, printTicket } from "../lib/btPrinter";
 import {
   QrCode, ArrowLeft, ArrowRight, CheckCircle, Users, Armchair,
   CalendarBlank, MapPin, X, Camera, Printer, Bluetooth, BluetoothSlash, ShieldCheck
@@ -245,9 +245,25 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
   const [busy, setBusy] = useState(false);
   const [printer, setPrinter] = useState(getPrinterStatus());
   const [printStatus, setPrintStatus] = useState(""); // "", "printing", "ok", "error: ..."
+  const [tablesMap, setTablesMap] = useState({}); // { table_id: table_name }
   const [autoPrint, setAutoPrint] = useState(() => {
     return typeof localStorage !== "undefined" && localStorage.getItem("eventops_auto_print") === "1";
   });
+
+  // Load tables once so we can resolve table_name from a guest's table_id
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await api.get(`/events/${eventId}/tables`);
+        if (cancelled) return;
+        const map = {};
+        for (const t of data || []) map[t.id] = t.name;
+        setTablesMap(map);
+      } catch {}
+    })();
+    return () => { cancelled = true; };
+  }, [eventId]);
 
   const refreshPrinter = () => setPrinter(getPrinterStatus());
 
@@ -278,10 +294,10 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
     if (!guest) return;
     setPrintStatus("printing");
     try {
-      await printQrTicket({
-        qrData: guest.qr_token,
+      await printTicket({
+        name: guest.name || "",
+        tableName: guest.table_id ? (tablesMap[guest.table_id] || "") : "",
         seatLabel: guest.seat_label || "",
-        title: guest.name || "",
       });
       setPrintStatus("ok");
     } catch (e) {

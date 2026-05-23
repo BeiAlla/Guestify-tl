@@ -23,7 +23,7 @@ export default function SeatsDashboard() {
   const [view, setView] = useState("grid"); // grid | round | list — only for table tab
   const [error, setError] = useState("");
   const [addOpen, setAddOpen] = useState(false);
-  const [addForm, setAddForm] = useState({ name: "", type: TYPE_TABLE, capacity: 8, rows: 1 });
+  const [addForm, setAddForm] = useState({ name: "", type: TYPE_TABLE, capacity: 8, rows: 1, quantity: 1 });
   const [assignFor, setAssignFor] = useState(null);
 
   const isAdmin = event?.effective_role === "admin" || event?.effective_role === "subadmin" || globalAdmin;
@@ -77,16 +77,25 @@ export default function SeatsDashboard() {
 
   const createSection = async (e) => {
     e.preventDefault();
-    if (!addForm.name.trim()) return;
+    const namePrefix = addForm.name.trim();
+    if (!namePrefix) return;
+    const qty = Math.max(1, Math.min(200, Number(addForm.quantity) || 1));
     try {
-      const body = {
-        name: addForm.name.trim(),
+      const baseBody = {
         type: addForm.type,
         capacity: Number(addForm.capacity) || 8,
         rows: Number(addForm.rows) || 1,
       };
-      await api.post(`/events/${id}/tables`, body);
-      setAddForm({ name: "", type: TYPE_TABLE, capacity: 8, rows: 1 });
+      if (qty === 1) {
+        await api.post(`/events/${id}/tables`, { ...baseBody, name: namePrefix });
+      } else {
+        // Bulk create with auto-numbering "Prefix 1" .. "Prefix N"
+        for (let i = 1; i <= qty; i++) {
+          // eslint-disable-next-line no-await-in-loop
+          await api.post(`/events/${id}/tables`, { ...baseBody, name: `${namePrefix} ${i}` });
+        }
+      }
+      setAddForm({ name: "", type: TYPE_TABLE, capacity: 8, rows: 1, quantity: 1 });
       setAddOpen(false);
       load();
     } catch (e) {
@@ -150,7 +159,7 @@ export default function SeatsDashboard() {
             </p>
           </div>
           {isAdmin && (
-            <button onClick={() => { setAddForm({ name: "", type: tab === "open" ? TYPE_ROW : TYPE_TABLE, capacity: 8, rows: 1 }); setAddOpen(true); }}
+            <button onClick={() => { setAddForm({ name: "", type: tab === "open" ? TYPE_ROW : TYPE_TABLE, capacity: 8, rows: 1, quantity: 1 }); setAddOpen(true); }}
               className="btn-primary flex items-center gap-2" data-testid="add-section-button">
               <Plus size={16} weight="bold" /> Add Section
             </button>
@@ -262,11 +271,18 @@ export default function SeatsDashboard() {
               </div>
             </div>
             <div>
-              <label className="label-flat">Section Name</label>
+              <label className="label-flat">Section Name <span className="text-zinc-500 normal-case">(prefix when quantity {">"} 1)</span></label>
               <input className="input-flat" required value={addForm.name}
                 onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
-                placeholder={addForm.type === TYPE_TABLE ? "VIP 1" : addForm.type === TYPE_ROW ? "Theater Block" : "General Admission"}
+                placeholder={addForm.type === TYPE_TABLE ? "VIP / Guest" : addForm.type === TYPE_ROW ? "Theater Block" : "General Admission"}
                 data-testid="section-name-input" />
+              {Number(addForm.quantity) > 1 && (
+                <div className="text-xs text-zinc-600 mt-1">
+                  Will create: <code className="bg-zinc-100 px-1">{addForm.name || "Section"} 1</code>,
+                  {" "}<code className="bg-zinc-100 px-1">{addForm.name || "Section"} 2</code>,
+                  {" "}…, <code className="bg-zinc-100 px-1">{addForm.name || "Section"} {addForm.quantity}</code>
+                </div>
+              )}
             </div>
             {addForm.type !== TYPE_OPEN && (
               <div className="grid grid-cols-2 gap-3">
@@ -281,7 +297,7 @@ export default function SeatsDashboard() {
                 )}
                 <div className={addForm.type === TYPE_ROW ? "" : "col-span-2"}>
                   <label className="label-flat">
-                    {addForm.type === TYPE_ROW ? "Seats per Row" : "Capacity"}
+                    {addForm.type === TYPE_ROW ? "Seats per Row" : "Capacity (seats per table)"}
                   </label>
                   <input className="input-flat" type="number" min={1} max={100} value={addForm.capacity}
                     onChange={(e) => setAddForm({ ...addForm, capacity: e.target.value })}
@@ -298,7 +314,18 @@ export default function SeatsDashboard() {
                 <div className="text-xs text-zinc-500 mt-1">Soft limit for tagging guests.</div>
               </div>
             )}
-            <button type="submit" className="btn-primary w-full" data-testid="submit-add-section">Create</button>
+            <div>
+              <label className="label-flat">Quantity <span className="text-zinc-500 normal-case">(how many of this section to create)</span></label>
+              <input className="input-flat" type="number" min={1} max={200} value={addForm.quantity}
+                onChange={(e) => setAddForm({ ...addForm, quantity: e.target.value })}
+                data-testid="section-quantity-input" />
+              <div className="text-xs text-zinc-500 mt-1">
+                Example: name "Guest" × quantity 50 → creates 50 tables named Guest 1 … Guest 50, each with the capacity above.
+              </div>
+            </div>
+            <button type="submit" className="btn-primary w-full" data-testid="submit-add-section">
+              {Number(addForm.quantity) > 1 ? `Create ${addForm.quantity} sections` : "Create"}
+            </button>
           </form>
         </div>
       )}

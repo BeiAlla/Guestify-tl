@@ -280,9 +280,9 @@ export default function GuestDatabase() {
             <thead>
               <tr className="border-b-2 border-zinc-900 bg-zinc-50">
                 <th className="text-left px-4 py-3 text-xs uppercase tracking-wider">Name</th>
-                <th className="text-left px-4 py-3 text-xs uppercase tracking-wider">Contact</th>
-                <th className="text-left px-4 py-3 text-xs uppercase tracking-wider">Status</th>
+                <th className="text-left px-4 py-3 text-xs uppercase tracking-wider">Type</th>
                 <th className="text-left px-4 py-3 text-xs uppercase tracking-wider">Seat</th>
+                <th className="text-left px-4 py-3 text-xs uppercase tracking-wider">Check-in</th>
                 <th className="px-4 py-3 text-right text-xs uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
@@ -309,21 +309,23 @@ export default function GuestDatabase() {
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-zinc-700">{g.contact || "—"}</td>
                   <td className="px-4 py-3">
-                    <select value={g.status} onChange={(e) => setStatus(g, e.target.value)}
-                      disabled={!isAdmin}
-                      className={`border px-2 py-1 text-xs uppercase tracking-wider font-bold rounded-none ${
-                        isAdmin ? "cursor-pointer" : "cursor-not-allowed opacity-80"
-                      } ${statusSelectClass(g.status)}`}
-                      data-testid={`status-select-${g.id}`}>
-                      <option value="invited">Invited</option>
-                      <option value="confirmed">Confirmed</option>
-                      <option value="checked_in">Checked-in</option>
-                      <option value="absent">Absent</option>
-                    </select>
+                    <span className={`inline-flex items-center px-2 py-0.5 text-[10px] uppercase tracking-widest font-bold border ${
+                      g.vip ? "border-amber-500 bg-amber-50 text-amber-900" : "border-zinc-300 text-zinc-700"
+                    }`} data-testid={`type-badge-${g.id}`}>
+                      {g.vip ? "VIP" : "Guest"}
+                    </span>
                   </td>
                   <td className="px-4 py-3 text-zinc-700">{g.seat_label ? `${g.seat_label}` : "—"}</td>
+                  <td className="px-4 py-3">
+                    {g.status === "checked_in" ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 text-xs uppercase tracking-widest font-bold">
+                        <CheckCircle size={14} weight="fill" /> Checked-in
+                      </span>
+                    ) : (
+                      <span className="text-zinc-400 text-xs uppercase tracking-widest">—</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1">
                       {isAdmin && (
@@ -370,12 +372,6 @@ export default function GuestDatabase() {
               <input required className="input-flat" value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 data-testid="guest-name-input" />
-            </div>
-            <div>
-              <label className="label-flat">Contact (phone / email)</label>
-              <input className="input-flat" value={form.contact}
-                onChange={(e) => setForm({ ...form, contact: e.target.value })}
-                data-testid="guest-contact-input" />
             </div>
             <div className="border-t border-zinc-200 pt-4">
               <label className="label-flat">QR Pass Type</label>
@@ -519,21 +515,41 @@ function ImportGuestsModal({ eventId, onClose, onDone }) {
           <div>
             <div className="text-xs uppercase tracking-[0.3em] text-zinc-500">Import</div>
             <h3 className="font-heading text-xl font-bold">Import Guest List</h3>
-            <p className="text-sm text-zinc-600 mt-1">Upload a CSV or Excel (.xlsx) file. Duplicates by name + contact are skipped.</p>
+            <p className="text-sm text-zinc-600 mt-1">Upload a CSV or Excel (.xlsx) file. Duplicates by name are skipped.</p>
           </div>
           <button onClick={onClose} data-testid="close-import-modal"><X size={18} weight="bold" /></button>
         </div>
 
-        <a href={`${API}/events/${eventId}/guests/import-template`} target="_blank" rel="noopener"
-          className="flex items-center gap-2 border border-zinc-300 hover:border-zinc-900 px-4 py-3 text-sm transition-colors"
-          data-testid="download-template-link">
-          <FileCsv size={20} weight="bold" />
-          <div className="flex-1">
-            <div className="font-medium">Download CSV Template</div>
-            <div className="text-xs text-zinc-500">Columns: name, contact, status, table_name, seat_label</div>
+        <div>
+          <div className="text-xs uppercase tracking-widest text-zinc-700 font-bold mb-2">
+            Step 1 · Download a Template
           </div>
-          <DownloadSimple size={16} weight="bold" />
-        </a>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <a href={`${API}/events/${eventId}/guests/import-template?pass_type=single`} target="_blank" rel="noopener"
+              className="flex items-start gap-3 border-2 border-zinc-300 hover:border-zinc-900 px-4 py-3 text-sm transition-colors"
+              data-testid="download-template-single">
+              <FileCsv size={24} weight="bold" className="flex-shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <div className="font-bold">1 QR = 1 Guest</div>
+                <div className="text-xs text-zinc-600 mt-0.5">Single attendee per QR code.</div>
+                <div className="text-[10px] uppercase tracking-widest text-zinc-500 mt-1">Cols: name · vip · table_name · seat_label</div>
+              </div>
+              <DownloadSimple size={16} weight="bold" className="flex-shrink-0 mt-1" />
+            </a>
+            <a href={`${API}/events/${eventId}/guests/import-template?pass_type=couple`} target="_blank" rel="noopener"
+              className="flex items-start gap-3 border-2 border-zinc-300 hover:border-zinc-900 px-4 py-3 text-sm transition-colors"
+              data-testid="download-template-couple">
+              <FileCsv size={24} weight="bold" className="flex-shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <div className="font-bold">1 QR = 2 Guests (Couple)</div>
+                <div className="text-xs text-zinc-600 mt-0.5">Guest + Partner sharing 1 QR (2 adjacent seats).</div>
+                <div className="text-[10px] uppercase tracking-widest text-zinc-500 mt-1">Cols: name · vip · partner_name · table_name · seat_label</div>
+              </div>
+              <DownloadSimple size={16} weight="bold" className="flex-shrink-0 mt-1" />
+            </a>
+          </div>
+          <div className="text-[11px] text-zinc-500 mt-2">Tip: set <code className="bg-zinc-100 px-1">vip</code> column to <code className="bg-zinc-100 px-1">vip</code> or leave empty for regular guest.</div>
+        </div>
 
         {!result && (
           <div

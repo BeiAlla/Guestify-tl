@@ -680,7 +680,12 @@ async def live_event_feed(event_id: str, since: Optional[str] = None,
 
 # ---------- Import / Export ----------
 ALLOWED_STATUSES = {"invited", "confirmed", "checked_in", "absent"}
-IMPORT_COLUMNS = ["name", "contact", "partner_name", "status", "table_name", "seat_label"]
+IMPORT_COLUMNS = ["name", "vip", "partner_name", "table_name", "seat_label"]
+
+
+def _parse_bool(value) -> bool:
+    s = str(value or "").strip().lower()
+    return s in ("true", "1", "yes", "y", "vip", "ya")
 
 
 def _normalize(value):
@@ -733,19 +738,34 @@ def _parse_import_file(content: bytes, filename: str):
 
 
 @api_router.get("/events/{event_id}/guests/import-template")
-async def import_template(event_id: str, user: dict = Depends(get_current_user)):
+async def import_template(
+    event_id: str,
+    pass_type: str = "single",
+    user: dict = Depends(get_current_user),
+):
+    """Returns a CSV template. ?pass_type=single (1 QR = 1 guest) or couple (1 QR = 2 guests)."""
     await _assert_event_exists(event_id, user, require_subadmin=True)
     await _assert_plan_at_least(event_id, "luxury")
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(IMPORT_COLUMNS)
-    writer.writerow(["John Doe", "john@example.com", "", "invited", "VIP 1", "S1"])
-    writer.writerow(["Bpk Ahmad", "+62 812 3456 7890", "Ibu Siti", "confirmed", "VIP 1", "S2+S3"])
-    writer.writerow(["Bob Wilson", "bob@example.com", "", "", "", ""])
+    if pass_type == "couple":
+        # Couple template: includes partner_name; seat_label can be S1+S2 format
+        writer.writerow(["name", "vip", "partner_name", "table_name", "seat_label"])
+        writer.writerow(["Bpk Ahmad", "vip", "Ibu Siti", "VIP 1", "S1+S2"])
+        writer.writerow(["John Doe", "", "Jane Doe", "Table A", "S3+S4"])
+        writer.writerow(["Bob Wilson", "", "Sarah", "", ""])
+        filename = "guest_import_template_couple.csv"
+    else:
+        # Single template: 1 QR = 1 guest
+        writer.writerow(["name", "vip", "table_name", "seat_label"])
+        writer.writerow(["Alice Lim", "vip", "VIP 1", "S1"])
+        writer.writerow(["John Doe", "", "Table A", "S3"])
+        writer.writerow(["Bob Wilson", "", "", ""])
+        filename = "guest_import_template_single.csv"
     return StreamingResponse(
         io.BytesIO(buf.getvalue().encode("utf-8")),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="guest_import_template.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
@@ -766,12 +786,9 @@ async def import_guests(
         raise HTTPException(status_code=400, detail="No rows found in file")
 
     existing = await db.guests.find(
-        {"event_id": event_id}, {"_id": 0, "name": 1, "contact": 1}
+        {"event_id": event_id}, {"_id": 0, "name": 1}
     ).to_list(10000)
-    existing_keys = {
-        (g.get("name", "").strip().lower(), (g.get("contact") or "").strip().lower())
-        for g in existing
-    }
+    existing_keys = {g.get("name", "").strip().lower() for g in existing}
 
     tables = await db.tables.find({"event_id": event_id}, {"_id": 0}).to_list(1000)
     tables_by_name = {t["name"].strip().lower(): t for t in tables}
@@ -782,20 +799,16 @@ async def import_guests(
 
     for idx, row in enumerate(rows, start=2):  # row 1 = header
         name = _normalize(row.get("name"))
-        contact = _normalize(row.get("contact"))
         partner_name = _normalize(row.get("partner_name"))
-        status_val = _normalize(row.get("status")).lower() or "invited"
+        vip = _parse_bool(row.get("vip"))
         table_name = _normalize(row.get("table_name"))
         seat_label = _normalize(row.get("seat_label"))
 
         if not name:
             errors.append({"row": idx, "error": "Missing name"})
             continue
-        if status_val not in ALLOWED_STATUSES:
-            errors.append({"row": idx, "error": f"Invalid status '{status_val}'"})
-            continue
 
-        key = (name.lower(), contact.lower())
+        key = name.lower()
         if key in existing_keys or key in seen_in_batch:
             skipped += 1
             continue
@@ -822,14 +835,14 @@ async def import_guests(
             "id": str(uuid.uuid4()),
             "event_id": event_id,
             "name": name,
-            "contact": contact or None,
+            "contact": None,
             "partner_name": partner_name or None,
-            "status": status_val,
+            "status": "invited",
             "table_id": table_id,
             "seat_label": seat_label or None,
+            "vip": vip,
             "qr_token": uuid.uuid4().hex,
-            "checked_in_at": (datetime.now(timezone.utc).isoformat()
-                              if status_val == "checked_in" else None),
+            "checked_in_at": None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         docs_to_insert.append(doc)

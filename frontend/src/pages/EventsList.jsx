@@ -4,6 +4,7 @@ import Layout from "../components/Layout";
 import { api, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import ImageUploadField from "../components/ImageUploadField";
+import { EVENT_FONTS, fontFamilyFor } from "../lib/eventFonts";
 import { Plus, CalendarBlank, MapPin, ArrowRight, Trash, X } from "@phosphor-icons/react";
 
 const EVENT_IMAGES = [
@@ -23,7 +24,7 @@ export default function EventsList() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", date: "", location: "", logo_url: "", description: "", organizer_name: "", organizer_logo_url: "" });
+  const [form, setForm] = useState({ name: "", date: "", location: "", logo_url: "", description: "", organizer_name: "", organizer_logo_url: "", welcome_subtitle: "", welcome_font: "default" });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -161,10 +162,35 @@ export default function EventsList() {
               </button>
             </div>
             <div>
-              <label className="label-flat">Event Name</label>
-              <input required className="input-flat" value={form.name}
+              <label className="label-flat">Event Name <span className="text-zinc-500 normal-case">(big title on dashboard)</span></label>
+              <input required className="input-flat text-lg font-bold" value={form.name}
+                placeholder="e.g. Jose & Joana"
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 data-testid="event-name-input" />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="label-flat">Welcome Subtitle <span className="text-zinc-500 normal-case">(small text above name)</span></label>
+                <input className="input-flat" value={form.welcome_subtitle}
+                  placeholder="e.g. Welcome to the Wedding of"
+                  onChange={(e) => setForm({ ...form, welcome_subtitle: e.target.value })}
+                  data-testid="event-welcome-subtitle-input" />
+              </div>
+              <div>
+                <label className="label-flat">Title Font</label>
+                <select className="input-flat"
+                  value={form.welcome_font || "default"}
+                  onChange={(e) => setForm({ ...form, welcome_font: e.target.value })}
+                  data-testid="event-welcome-font-select">
+                  {EVENT_FONTS.map((f) => (
+                    <option key={f.key} value={f.key}>{f.label}</option>
+                  ))}
+                </select>
+                <div className="text-3xl mt-2 truncate"
+                  style={{ fontFamily: fontFamilyFor(form.welcome_font) }}>
+                  {form.name || "Jose & Joana"}
+                </div>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>

@@ -213,6 +213,8 @@ class EventIn(BaseModel):
     description: Optional[str] = None
     organizer_name: Optional[str] = None
     organizer_logo_url: Optional[str] = None
+    welcome_subtitle: Optional[str] = None
+    welcome_font: Optional[str] = None
 
 
 class PlanIn(BaseModel):
@@ -353,6 +355,8 @@ async def create_event(payload: EventIn, user: dict = Depends(require_admin)):
         "description": payload.description,
         "organizer_name": payload.organizer_name,
         "organizer_logo_url": payload.organizer_logo_url,
+        "welcome_subtitle": payload.welcome_subtitle,
+        "welcome_font": payload.welcome_font,
         "members": [],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }

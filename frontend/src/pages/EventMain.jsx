@@ -6,6 +6,7 @@ import { api, formatApiErrorDetail } from "../lib/api";
 import { connectPrinter, disconnectPrinter, getPrinterStatus, isBluetoothSupported, printTicket } from "../lib/btPrinter";
 import PlanSelectionModal from "../components/PlanSelectionModal";
 import { planAtLeast, planName, PLANS } from "../lib/plans";
+import { fontFamilyFor } from "../lib/eventFonts";
 import {
   QrCode, ArrowLeft, ArrowRight, CheckCircle, Users, Armchair,
   CalendarBlank, MapPin, X, Camera, Printer, Bluetooth, BluetoothSlash, ShieldCheck, Lock, PencilSimple
@@ -93,11 +94,12 @@ export default function EventMain() {
 
                 {/* Centered welcome content */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-                  <div className="text-xs uppercase tracking-[0.4em] text-white/70 anim-fade-up delay-200">
-                    Welcome to
+                  <div className="text-xs md:text-sm uppercase tracking-[0.4em] text-white/80 anim-fade-up delay-200">
+                    {event.welcome_subtitle || "Welcome to"}
                   </div>
                   <h1
-                    className="font-heading text-4xl md:text-6xl lg:text-7xl font-bold tracking-tight text-white mt-3 max-w-4xl leading-[1.05]"
+                    className="text-5xl md:text-7xl lg:text-8xl font-bold tracking-tight text-white mt-3 max-w-5xl leading-[1.05]"
+                    style={{ fontFamily: fontFamilyFor(event.welcome_font) }}
                     data-testid="event-name-display"
                     aria-label={event.name}
                   >

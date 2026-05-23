@@ -16,13 +16,18 @@ export default function Layout({ children }) {
 
   return (
     <div className="min-h-screen flex flex-col has-site-bg-content">
+      {/* Top banner — Timor-Leste landscape */}
+      <div
+        className="h-24 md:h-28 bg-cover bg-center relative border-b border-zinc-200"
+        style={{ backgroundImage: "url(/timor-banner.jpg)", backgroundPosition: "center 35%" }}
+        aria-hidden="true"
+        data-testid="layout-top-banner">
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-white/80" />
+      </div>
       <header className="border-b border-zinc-200 bg-white/90 backdrop-blur-sm sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link to="/events" className="flex items-center gap-3" data-testid="brand-home-link">
-            <div className="w-8 h-8 bg-zinc-950 flex items-center justify-center">
-              <CalendarBlank size={18} color="#ffffff" weight="bold" />
-            </div>
-            <div className="font-heading font-bold text-lg tracking-tight">Guestify-TL</div>
+            <img src="/guestify-logo.png" alt="GuestifyTL" className="h-9 w-auto" />
             <span className="hidden sm:inline-block text-[10px] uppercase tracking-widest text-zinc-500 border border-zinc-200 px-1.5 py-0.5 ml-2">
               {isAdmin ? "Admin Console" : "Team Console"}
             </span>
@@ -69,12 +74,20 @@ export default function Layout({ children }) {
         </div>
       </header>
       <main className="flex-1">{children}</main>
-      <footer className="border-t border-zinc-200 py-6 mt-12">
-        <div className="max-w-7xl mx-auto px-6 text-xs uppercase tracking-widest text-zinc-500 flex justify-between">
-          <span>© {new Date().getFullYear()} Guestify-TL</span>
-          <span>{isAdmin ? "Admin" : "Team"} Console v1</span>
+      {/* Footer banner — same Timor-Leste image */}
+      <div
+        className="h-28 md:h-32 bg-cover relative mt-12"
+        style={{ backgroundImage: "url(/timor-banner.jpg)", backgroundPosition: "center 65%" }}
+        aria-hidden="true"
+        data-testid="layout-footer-banner">
+        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/80 via-zinc-950/40 to-transparent" />
+        <div className="absolute inset-0 flex items-end">
+          <div className="max-w-7xl mx-auto w-full px-6 pb-4 text-[10px] uppercase tracking-[0.3em] text-white/90 flex justify-between items-center">
+            <span>© {new Date().getFullYear()} Guestify-TL · Timor-Leste</span>
+            <span>{isAdmin ? "Admin" : "Team"} Console v1</span>
+          </div>
         </div>
-      </footer>
+      </div>
       {changePwOpen && <ChangePasswordModal onClose={() => setChangePwOpen(false)} />}
     </div>
   );

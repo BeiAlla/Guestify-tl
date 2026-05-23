@@ -215,6 +215,7 @@ class EventIn(BaseModel):
     organizer_logo_url: Optional[str] = None
     welcome_subtitle: Optional[str] = None
     welcome_font: Optional[str] = None
+    live_board_theme: Optional[str] = None
 
 
 class PlanIn(BaseModel):
@@ -357,6 +358,7 @@ async def create_event(payload: EventIn, user: dict = Depends(require_admin)):
         "organizer_logo_url": payload.organizer_logo_url,
         "welcome_subtitle": payload.welcome_subtitle,
         "welcome_font": payload.welcome_font,
+        "live_board_theme": payload.live_board_theme,
         "members": [],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -670,6 +672,9 @@ async def live_event_feed(event_id: str, since: Optional[str] = None,
             "logo_url": ev.get("logo_url"),
             "organizer_name": ev.get("organizer_name"),
             "organizer_logo_url": ev.get("organizer_logo_url"),
+            "live_board_theme": ev.get("live_board_theme"),
+            "welcome_font": ev.get("welcome_font"),
+            "welcome_subtitle": ev.get("welcome_subtitle"),
         },
         "stats": {"total": total, "checked_in": checked_in},
         "recent_check_ins": recent,

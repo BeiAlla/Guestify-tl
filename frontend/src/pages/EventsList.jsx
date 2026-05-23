@@ -5,6 +5,7 @@ import { api, formatApiErrorDetail } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import ImageUploadField from "../components/ImageUploadField";
 import { EVENT_FONTS, fontFamilyFor } from "../lib/eventFonts";
+import { LIVE_BOARD_THEMES } from "../lib/liveBoardThemes";
 import { Plus, CalendarBlank, MapPin, ArrowRight, Trash, X } from "@phosphor-icons/react";
 
 const EVENT_IMAGES = [
@@ -24,7 +25,7 @@ export default function EventsList() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", date: "", location: "", logo_url: "", description: "", organizer_name: "", organizer_logo_url: "", welcome_subtitle: "", welcome_font: "default" });
+  const [form, setForm] = useState({ name: "", date: "", location: "", logo_url: "", description: "", organizer_name: "", organizer_logo_url: "", welcome_subtitle: "", welcome_font: "default", live_board_theme: "midnight" });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -49,7 +50,7 @@ export default function EventsList() {
     try {
       await api.post("/events", form);
       setOpen(false);
-      setForm({ name: "", date: "", location: "", logo_url: "", description: "", organizer_name: "", organizer_logo_url: "" });
+      setForm({ name: "", date: "", location: "", logo_url: "", description: "", organizer_name: "", organizer_logo_url: "", welcome_subtitle: "", welcome_font: "default", live_board_theme: "midnight" });
       load();
     } catch (e) {
       setError(formatApiErrorDetail(e.response?.data?.detail));
@@ -213,6 +214,31 @@ export default function EventsList() {
               testid="event-logo-upload"
               hint="Used as full-screen background on Live Board"
             />
+            <div>
+              <label className="label-flat">Live Board Theme</label>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-1">
+                {LIVE_BOARD_THEMES.map((t) => {
+                  const selected = (form.live_board_theme || "midnight") === t.key;
+                  return (
+                    <button
+                      type="button"
+                      key={t.key}
+                      onClick={() => setForm({ ...form, live_board_theme: t.key })}
+                      className={`text-left p-3 border-2 transition-all ${
+                        selected ? "border-zinc-900 ring-2 ring-zinc-900 ring-offset-1" : "border-zinc-200 hover:border-zinc-500"
+                      }`}
+                      data-testid={`theme-card-${t.key}`}>
+                      <div className={`h-10 mb-2 flex items-center justify-center text-xs font-bold ${t.isLight ? "bg-stone-100 text-stone-900" : "bg-zinc-900 text-white"}`}
+                        style={{ fontFamily: t.fontFamily }}>
+                        {t.name}
+                      </div>
+                      <div className="text-[10px] uppercase tracking-widest text-zinc-500">{t.isLight ? "Light" : "Dark"}</div>
+                      <div className="text-[11px] text-zinc-600 mt-0.5">{t.description}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="label-flat">Organizer (EO) Name</label>

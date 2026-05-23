@@ -7,6 +7,7 @@ import { connectPrinter, disconnectPrinter, getPrinterStatus, isBluetoothSupport
 import PlanSelectionModal from "../components/PlanSelectionModal";
 import { planAtLeast, planName, PLANS } from "../lib/plans";
 import { fontFamilyFor } from "../lib/eventFonts";
+import { LIVE_BOARD_THEMES } from "../lib/liveBoardThemes";
 import {
   QrCode, ArrowLeft, ArrowRight, CheckCircle, Users, Armchair,
   CalendarBlank, MapPin, X, Camera, Printer, Bluetooth, BluetoothSlash, ShieldCheck, Lock, PencilSimple
@@ -176,6 +177,13 @@ export default function EventMain() {
                           {isGlobalAdmin && <PencilSimple size={10} weight="bold" />}
                         </button>
                       )}
+                      {isGlobalAdmin && hasFullAccess && (
+                        <ThemeSwitcher
+                          eventId={id}
+                          current={event.live_board_theme}
+                          onChanged={(newTheme) => setEvent({ ...event, live_board_theme: newTheme })}
+                        />
+                      )}
                     </div>
                     {event.description ? (
                       <div className="text-sm text-zinc-700 max-w-xl line-clamp-1">{event.description}</div>
@@ -279,6 +287,39 @@ export default function EventMain() {
         />
       )}
     </Layout>
+  );
+}
+
+
+function ThemeSwitcher({ eventId, current, onChanged }) {
+  const [busy, setBusy] = useState(false);
+  const change = async (newKey) => {
+    if (newKey === (current || "midnight")) return;
+    setBusy(true);
+    try {
+      await api.put(`/events/${eventId}`, { live_board_theme: newKey });
+      onChanged(newKey);
+    } catch {
+      // ignore — keep current
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="relative inline-block">
+      <select
+        value={current || "midnight"}
+        onChange={(e) => change(e.target.value)}
+        disabled={busy}
+        className="appearance-none border border-purple-500 bg-purple-50 text-purple-900 px-2 pr-7 py-0.5 text-[10px] uppercase tracking-wider font-bold cursor-pointer hover:bg-purple-100 disabled:opacity-50"
+        title="Change Live Board theme"
+        data-testid="theme-switcher">
+        {LIVE_BOARD_THEMES.map((t) => (
+          <option key={t.key} value={t.key}>🎨 {t.name}</option>
+        ))}
+      </select>
+      <PencilSimple size={10} weight="bold" className="absolute right-1.5 top-1/2 -translate-y-1/2 text-purple-700 pointer-events-none" />
+    </div>
   );
 }
 

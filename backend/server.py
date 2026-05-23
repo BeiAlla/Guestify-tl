@@ -390,11 +390,16 @@ async def get_event(event_id: str, user: dict = Depends(get_current_user)):
 
 
 @api_router.put("/events/{event_id}", response_model=Event)
-async def update_event(event_id: str, payload: EventIn, user: dict = Depends(require_admin)):
+async def update_event(event_id: str, payload: dict, user: dict = Depends(require_admin)):
     ev = await db.events.find_one({"id": event_id})
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found")
-    update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    allowed = {"name", "date", "location", "logo_url", "description",
+               "organizer_name", "organizer_logo_url",
+               "welcome_subtitle", "welcome_font", "live_board_theme"}
+    update = {k: v for k, v in (payload or {}).items() if k in allowed}
+    if not update:
+        raise HTTPException(status_code=400, detail="No valid fields to update")
     await db.events.update_one({"id": event_id}, {"$set": update})
     ev = await db.events.find_one({"id": event_id}, {"_id": 0})
     ev.setdefault("members", [])

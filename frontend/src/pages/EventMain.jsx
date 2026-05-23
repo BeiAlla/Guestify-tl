@@ -326,13 +326,18 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
   const [manualToken, setManualToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [printer, setPrinter] = useState(getPrinterStatus());
-  const [printStatus, setPrintStatus] = useState(""); // "", "printing", "ok", "error: ..."
-  const [tablesMap, setTablesMap] = useState({}); // { table_id: table_name }
+  const [printStatus, setPrintStatus] = useState("");
+  const [tablesMap, setTablesMap] = useState({});
   const [autoPrint, setAutoPrint] = useState(() => {
     return typeof localStorage !== "undefined" && localStorage.getItem("eventops_auto_print") === "1";
   });
+  // Track in-flight print to prevent double-print / overlapping commands
+  const printInFlightRef = useRef(false);
+  // Track last printed guest ID to avoid auto-printing the same scan twice
+  const lastPrintedIdRef = useRef(null);
+  // Trigger to restart the scanner when user clicks "Scan Next"
+  const [scanNonce, setScanNonce] = useState(0);
 
-  // Load tables once so we can resolve table_name from a guest's table_id
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -374,6 +379,8 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
 
   const handlePrint = async (guest) => {
     if (!guest) return;
+    if (printInFlightRef.current) return;
+    printInFlightRef.current = true;
     setPrintStatus("printing");
     try {
       await printTicket({
@@ -381,10 +388,23 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
         tableName: guest.table_id ? (tablesMap[guest.table_id] || "") : "",
         seatLabel: guest.seat_label || "",
       });
+      await new Promise((r) => setTimeout(r, 700));
       setPrintStatus("ok");
+      lastPrintedIdRef.current = guest.id || guest.qr_token || null;
     } catch (e) {
       setPrintStatus("error: " + (e.message || "Print failed"));
+    } finally {
+      printInFlightRef.current = false;
     }
+  };
+
+  const scanNext = () => {
+    setError("");
+    setPrintStatus("");
+    setManualToken("");
+    lastPrintedIdRef.current = null;
+    onResult(null);
+    setScanNonce((n) => n + 1);
   };
 
   useEffect(() => {
@@ -431,7 +451,7 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [scanNonce]);
 
   const processToken = async (token) => {
     setBusy(true);
@@ -440,8 +460,9 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
     try {
       const { data } = await api.post(`/events/${eventId}/check-in`, { qr_token: token.trim() });
       onResult({ ok: true, guest: data });
-      if (autoPrint && getPrinterStatus().connected) {
-        // Fire-and-forget — UI shows status
+      // Auto-print only if connected, enabled, and not already printed this scan
+      const guestKey = data.id || data.qr_token || null;
+      if (autoPrint && getPrinterStatus().connected && guestKey !== lastPrintedIdRef.current) {
         handlePrint(data);
       }
     } catch (e) {
@@ -497,11 +518,24 @@ function ScannerModal({ eventId, onClose, onResult, lastResult }) {
               {printStatus.startsWith("error:") && (
                 <div className="text-xs text-red-700 break-words">{printStatus}</div>
               )}
+              <button
+                onClick={scanNext}
+                disabled={busy || printStatus === "printing"}
+                className="w-full border-2 border-zinc-900 hover:bg-zinc-900 hover:text-white disabled:opacity-40 px-4 py-2.5 flex items-center justify-center gap-2 uppercase tracking-wide font-bold text-sm transition-colors mt-2"
+                data-testid="scan-next-button">
+                <ArrowLeft size={16} weight="bold" /> Back · Scan Next Guest
+              </button>
             </div>
           )}
           {lastResult && !lastResult.ok && (
-            <div className="border border-red-500 bg-red-50 text-red-700 px-3 py-2 text-sm" data-testid="scan-error">
-              {lastResult.error || "Unknown error"}
+            <div className="border border-red-500 bg-red-50 text-red-700 px-3 py-2 text-sm space-y-2" data-testid="scan-error">
+              <div>{lastResult.error || "Unknown error"}</div>
+              <button
+                onClick={scanNext}
+                className="w-full border-2 border-red-500 hover:bg-red-500 hover:text-white px-4 py-2 flex items-center justify-center gap-2 uppercase tracking-wide font-bold text-xs"
+                data-testid="scan-next-error-button">
+                <ArrowLeft size={14} weight="bold" /> Try Again
+              </button>
             </div>
           )}
 

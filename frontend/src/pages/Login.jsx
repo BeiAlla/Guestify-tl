@@ -48,7 +48,15 @@ export default function Login() {
 
       <div className="flex items-center justify-center p-6 lg:p-12">
         <form onSubmit={onSubmit} className="w-full max-w-sm space-y-6" data-testid="login-form">
-          <div className="space-y-2">
+          <div className="flex flex-col items-center text-center lg:hidden mb-2">
+            <img src="/guestify-logo.png" alt="GuestifyTL"
+              className="w-44 h-auto" data-testid="login-logo-mobile" />
+          </div>
+          <div className="hidden lg:flex justify-center mb-2">
+            <img src="/guestify-logo.png" alt="GuestifyTL"
+              className="w-72 h-auto" data-testid="login-logo-desktop" />
+          </div>
+          <div className="space-y-2 text-center">
             <div className="text-xs uppercase tracking-[0.3em] text-zinc-500">Sign in</div>
             <h2 className="font-heading text-3xl font-bold tracking-tight">Welcome back</h2>
             <p className="text-sm text-zinc-600">Access your organizer console.</p>
